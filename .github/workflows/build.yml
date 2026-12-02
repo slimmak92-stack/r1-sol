@@ -1,0 +1,27 @@
+name: Build chabar.asi (x86)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (Win32 / x86)
+        run: cmake -B build -A Win32
+
+      - name: Build Release ASI
+        run: cmake --build build --config Release
+
+      - name: Upload chabar.asi artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chabar-asi-x86
+          path: build/bin/Release/chabar.asi
