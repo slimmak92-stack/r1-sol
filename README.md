@@ -1,1 +1,85 @@
-# r1-sol
+# chabar.asi
+
+Optimized C++ `.asi` port of `chabar.lua` for GTA San Andreas / SA-MP (`0.3.7-R1` & `0.3.7-R3-1`).
+
+## Building on GitHub Actions
+1. Extract this ZIP and push its contents to the root of a GitHub repository.
+2. Open the **Actions** tab in your repository and select **Build chabar.asi (x86)**.
+3. Download the compiled `chabar.asi` from the workflow **Artifacts** (`chabar-asi-x86`).
+4. Place `chabar.asi` in your GTA San Andreas root folder (requires an ASI loader).
+
+## Local Build (Visual Studio / CMake)
+```bat
+cmake -B build -A Win32
+cmake --build build --config Release
+```
+
+## Modules (src/)
+- `main.cpp` – circle health/armour bar, drain trail, typing bubble, nametag font shrink
+- `EarlyPatches` – pool/cache enlargements, video-mode fix, load guards
+- `FpsFixes` – frame-rate dependent fixes (doors, swimming, siren/horn, etc.)
+- `SampDamageFix` – keeps EBX in samp's ComputeDamageResponse hook (R1)
+- `Dirt` – rebuilds blank vehicle grime textures from vehicle.txd and renders each car's own dirt level (needs SilentPatch). Cars with a driver also get dirtier by the distance they drive (`DriveBuildup`, `MetresPerLevel`; the default is uncalibrated). Math is in `DirtMath.h`, checked by `tools/dirtmath_selftest.cpp`
+- `LightPools` – lamp light pools also fall on large static objects
+- `ReloadRing` – ring around the screen centre while reloading (EndScene hook)
+- `Labels` – hooks samp's 3D-label text draw: `{FAFA01}` in a nametag draws samp's hourglass (AFK) glyph, `{FAFA02}` marks the player as typing (chabar draws its own bubble). Needs 0.3DL R1 offsets, signature-checked
+- `RemoveCap` – raises samp's RemoveBuilding list from 1000 to 8192 entries (ported from SOLS.asi). samp 0.3.DL R1 offsets only; code bytes and image size are checked first, otherwise it stays out of the way
+- `CodsmpGuard` – finds other ASIs' unhook-call-rehook `CreateFileA` hooks (the codsmp pattern) and routes them through one gate so two threads cannot corrupt each other's patch
+- `Watchdog` – logs a stack snapshot to `chabar.log` when the game loop stops for 10 s while the game is in front and in-game. Its heartbeat is the EndScene hook
+- `ChatLogs` – copies `SAMP\chatlog.txt` to `SAMP\sols-chatlogs\chatlog_<start time>.txt` every 2 s, one file per game session (off by default)
+- `ClientFixes` – guards against three stock crashes (a road sign that cannot be built, a ped with no animation in `PlayFootSteps`, samp's vehicle model count on private model slots), stops map occluders hiding peds (`PedOcclusion`), and optionally hides samp's spawn selection buttons (`HideClassButtons`, off by default)
+- `AlphaFix` – draws alpha-cutout geometry in two passes (solid, then soft edge) to remove sky fringes on trees and fences
+- `LeanBoost` – no speed from leaning forward on a motorbike (gameplay change, off by default)
+- `LightPools` also: lamp lights with oversized custom pools are toned down to stock brightness, and optional car headlight pools on large static objects (`[lightpools] CarHeadlights=1`)
+- `EarlyPatches` also: the close-request logger now hooks further into the window procedure so it coexists with overlays that hook its entry
+- typing bubble bitmap is embedded in `main.cpp`
+- `spike_abi.h` / `gta_min.h` – `SafeRead` / `SafeCopy` helpers and the few GTA SA 1.0 US structs used
+
+No plugin-sdk needed. MinHook and SafetyHook are fetched by CMake.
+
+## Typing bubble
+Exported `Chabar_MarkTyping(x, y, z)` (`__stdcall`, plain name): call about every 0.2 s per typing player; a mark lasts `kBubbleHoldSec`.
+
+## chabar.ini (next to chabar.asi, optional)
+```ini
+[modules]
+EarlyPatches=1
+FpsFixes=1
+SampDamageFix=1
+LightPools=1
+ReloadRing=1
+Dirt=1
+Labels=1
+RemoveCap=1
+CodsmpGuard=1
+Watchdog=1
+ChatLogs=0
+ClientFixes=1
+AlphaFix=1
+LeanBoost=0
+[clientfixes]
+PedOcclusion=1
+HideClassButtons=0
+[lightpools]
+CarHeadlights=0
+[labels]
+HideTyping=0
+[dirt]
+Rate=1.0
+RemoteCars=1
+DriveBuildup=1
+MetresPerLevel=400
+[fpsfixes]
+DisableSiren=1
+SkipGroups=
+[bar]
+OffsetX=0
+OffsetY=0
+[bubble]
+OffsetX=0
+OffsetY=0
+ShowAll=0
+[debug]
+TestDraw=0
+```
+Crashes are written to `chabar.log` as `CRASHLOG:` lines.
