@@ -31,6 +31,14 @@
 #include "CodsmpGuard.h"
 #include "LeanBoost.h"
 #include "ClientFixes.h"
+#include "StockGuards.h"
+#include "GameTweaks.h"
+#include "Backstab.h"
+#include "DriverFire.h"
+#include "Unbreakable.h"
+#include "EmptyGun.h"
+#include "AddonFix.h"
+#include "IniParse.h"
 #include "AlphaFix.h"
 #include "spike_abi.h"
 
@@ -152,6 +160,8 @@ struct Modules {
     bool early = true, fps = true, damage = true, light = true, ring = true, dirt = true, labels = true;
     bool rbcap = true, codsmp = true, watchdog = true, chatlogs = false;   // ported from SOLS.asi
     bool clientfixes = true, alphafix = true, leanboost = false;           // ported from SOLS.asi
+    bool stockguards = true, addonfix = true;                              // ported from SOLS.asi: crash guards for stock-game and samp.dll faults
+    bool gametweaks = false, backstab = false, driverfire = false, unbreakable = false, emptygun = false;   // ported from SOLS.asi: gameplay changes, off by default
 } g_mod;
 bool g_lightCars = false;                 // [lightpools] CarHeadlights (off until verified in game)
 volatile LONG g_beat = 0;                 // EndScene call count: the Watchdog's "the game loop is alive" heartbeat
@@ -180,6 +190,50 @@ void LoadIni() {
     g_mod.clientfixes = GetPrivateProfileIntA("modules", "ClientFixes", 1, path) != 0;
     g_mod.alphafix = GetPrivateProfileIntA("modules", "AlphaFix", 1, path) != 0;
     g_mod.leanboost = GetPrivateProfileIntA("modules", "LeanBoost", 0, path) != 0;
+    g_mod.stockguards = GetPrivateProfileIntA("modules", "StockGuards", 1, path) != 0;
+    g_mod.addonfix = GetPrivateProfileIntA("modules", "AddonFix", 1, path) != 0;
+    g_mod.gametweaks = GetPrivateProfileIntA("modules", "GameTweaks", 0, path) != 0;
+    g_mod.backstab = GetPrivateProfileIntA("modules", "Backstab", 0, path) != 0;
+    g_mod.driverfire = GetPrivateProfileIntA("modules", "DriverFire", 0, path) != 0;
+    g_mod.unbreakable = GetPrivateProfileIntA("modules", "Unbreakable", 0, path) != 0;
+    g_mod.emptygun = GetPrivateProfileIntA("modules", "EmptyGun", 0, path) != 0;
+    {
+        stockguards::Options o;
+        o.tasks = GetPrivateProfileIntA("stockguards", "TaskSlots", 1, path) != 0;
+        o.pedCollision = GetPrivateProfileIntA("stockguards", "PedCollision", 1, path) != 0;
+        o.hitColModels = GetPrivateProfileIntA("stockguards", "HitColModels", 1, path) != 0;
+        o.fxTexture = GetPrivateProfileIntA("stockguards", "FxTexture", 1, path) != 0;
+        o.animNodes = GetPrivateProfileIntA("stockguards", "AnimNodes", 1, path) != 0;
+        stockguards::Configure(o);
+
+        gametweaks::Options t;
+        t.noCityDrag = GetPrivateProfileIntA("gametweaks", "NoCityDrag", 0, path) != 0;
+        t.swimCap = GetPrivateProfileIntA("gametweaks", "SwimCap", 0, path) != 0;
+        t.cameraBigObjects = GetPrivateProfileIntA("gametweaks", "CameraBigObjects", 0, path) != 0;
+        char buf[64] = {};
+        GetPrivateProfileStringA("gametweaks", "SwimCapStep", "", buf, sizeof buf, path);
+        if (buf[0] && !iniparse::ParseFloatIn(buf, 0.01f, 10.0f, t.swimCapStep))
+            Log("chabar: ini [gametweaks] SwimCapStep='%s' is not a number in 0.01..10 -- using %.2f", buf, t.swimCapStep);
+        gametweaks::Configure(t);
+
+        char models[512] = {};
+        GetPrivateProfileStringA("unbreakable", "Models", "", models, sizeof models, path);
+        int ids[64];
+        const int nIds = iniparse::ParseIntList(models, ids, 64, 0, 32767);
+        unbreakable::Configure(ids, nIds);
+
+        emptygun::Layout l;
+        auto rd = [&](const char* key, uint32_t& dst) {
+            char v[32] = {};
+            GetPrivateProfileStringA("emptygun", key, "", v, sizeof v, path);
+            if (v[0] && !iniparse::ParseUnsigned(v, dst)) Log("chabar: ini [emptygun] %s='%s' is not a number -- left unset", key, v);
+        };
+        rd("PedWeapons", l.pedWeapons); rd("WeaponStride", l.weaponStride); rd("PedActiveSlot", l.pedActiveSlot);
+        rd("PedActiveSlotSize", l.pedActiveSlotSize); rd("WeaponType", l.weaponType); rd("WeaponState", l.weaponState);
+        rd("WeaponAmmoClip", l.weaponAmmoClip); rd("WeaponAmmoTotal", l.weaponAmmoTotal);
+        rd("TypeUnarmed", l.typeUnarmed); rd("StateReady", l.stateReady); rd("StateOutOfAmmo", l.stateOutOfAmmo);
+        emptygun::Configure(l);
+    }
     clientfixes::Configure(GetPrivateProfileIntA("clientfixes", "PedOcclusion", 1, path) != 0,
                            GetPrivateProfileIntA("clientfixes", "HideClassButtons", 0, path) != 0);
     labels::SetHideTyping(GetPrivateProfileIntA("labels", "HideTyping", 0, path) != 0);
@@ -195,6 +249,8 @@ void LoadIni() {
         (int)fpsfixes::g_disableSiren, fpsfixes::g_skip);
     Log("chabar: ini rbcap=%d codsmp=%d watchdog=%d chatlogs=%d light-cars=%d clientfixes=%d alphafix=%d leanboost=%d", g_mod.rbcap,
         g_mod.codsmp, g_mod.watchdog, g_mod.chatlogs, (int)g_lightCars, g_mod.clientfixes, g_mod.alphafix, g_mod.leanboost);
+    Log("chabar: ini stockguards=%d addonfix=%d gametweaks=%d backstab=%d driverfire=%d unbreakable=%d emptygun=%d", g_mod.stockguards, g_mod.addonfix,
+        g_mod.gametweaks, g_mod.backstab, g_mod.driverfire, g_mod.unbreakable, g_mod.emptygun);
 }
 
 LONG CALLBACK CrashLog(PEXCEPTION_POINTERS p) {
@@ -582,12 +638,14 @@ void ChatLogsTick() {
 // Background duties ported from SOLS.asi's worker thread: the CreateFileA guard, the hang watchdog, the chat log copy.
 DWORD WINAPI MonitorThread(LPVOID) {
     const DWORD start = GetTickCount();
-    DWORD lastGuard = 0;
+    DWORD lastGuard = 0, lastAddon = 0;
     while (InterlockedCompareExchange(&g_running, 1, 1)) {
         const DWORD now = GetTickCount();
         // SOLS rescans every 200 ms for the first minute (other ASIs load late), then it stops; every 2 s afterwards is cheap.
         if (g_mod.codsmp && (now - start < 60000 || now - lastGuard >= 2000)) { codsmpguard::Install(&LogLine); lastGuard = now; }
         if (g_mod.watchdog && InterlockedCompareExchange(&g_beatLive, 1, 1)) watchdog::Poll(InterlockedCompareExchange(&g_beat, 0, 0), &LogLine);
+        // samp.dll is found later than this thread starts; g_sampBase stays 0 until then. AddonFix::Poll answers true once it has nothing more to watch for.
+        if (g_mod.addonfix && g_sampBase && now - lastAddon >= 2000) { if (addonfix::Poll(g_sampBase, &LogLine)) g_mod.addonfix = false; lastAddon = now; }
         if (g_mod.chatlogs) ChatLogsTick();
         Sleep(200);
     }
@@ -601,7 +659,7 @@ DWORD WINAPI InitThread(LPVOID) {
     if (MH_Initialize() != MH_OK) { Log("chabar: MH_Initialize failed"); return 0; }
     g_mhInit = true;
 
-    if (g_mod.codsmp || g_mod.watchdog || g_mod.chatlogs) g_monThread = CreateThread(nullptr, 0, MonitorThread, nullptr, 0, nullptr);
+    if (g_mod.codsmp || g_mod.watchdog || g_mod.chatlogs || g_mod.addonfix) g_monThread = CreateThread(nullptr, 0, MonitorThread, nullptr, 0, nullptr);
 
     if (g_mod.early) earlypatches::Run(&LogLine);
 
@@ -671,6 +729,13 @@ DWORD WINAPI InitThread(LPVOID) {
     if (g_mod.clientfixes) clientfixes::Install(base, &LogLine);
     if (g_mod.alphafix) alphafix::Install(&LogLine);
     if (g_mod.leanboost) leanboost::Install(&LogLine);
+    // Ported from SOLS.asi (raw GTA SA 1.0 US addresses, each signature-checked inside Install()).
+    if (g_mod.stockguards) stockguards::Install(&LogLine);
+    if (g_mod.gametweaks) gametweaks::Install(&LogLine);
+    if (g_mod.backstab) backstab::Install(&LogLine);
+    if (g_mod.driverfire) driverfire::Install(&LogLine);
+    if (g_mod.unbreakable) unbreakable::Install(&LogLine);
+    if (g_mod.emptygun) emptygun::Install(&LogLine);
 
     reloadring::SetTest(g_testDraw);
     reloadring::SetLog(&LogLine);

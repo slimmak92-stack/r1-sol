@@ -48,6 +48,13 @@ add_library(chabar SHARED
     src/LeanBoost.cpp
     src/ClientFixes.cpp
     src/AlphaFix.cpp
+    src/StockGuards.cpp
+    src/GameTweaks.cpp
+    src/Backstab.cpp
+    src/DriverFire.cpp
+    src/Unbreakable.cpp
+    src/EmptyGun.cpp
+    src/AddonFix.cpp
     ${MINHOOK_SOURCES}
 )
 

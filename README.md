@@ -33,6 +33,12 @@ cmake --build build --config Release
 - `LightPools` also: lamp lights with oversized custom pools are toned down to stock brightness, and optional car headlight pools on large static objects (`[lightpools] CarHeadlights=1`)
 - `EarlyPatches` also: the close-request logger now hooks further into the window procedure so it coexists with overlays that hook its entry
 - typing bubble bitmap is embedded in `main.cpp`
+- `StockGuards` – crash guards for stock-game faults, ported from SOLS.asi: all 128 scripted-task records busy, a ped model with a data-less collision model, a ped hit-collision model with missing spheres, an effect emitter without a texture, a ped with no animation nodes. Each is signature-checked (GTA SA 1.0 US) and switchable under `[stockguards]`
+- `AddonFix` – samp.dll 0.3.DL R1 only: corrects the return address another mod's hook of samp's empty-car check stores (a crash when someone leaves a car near you). Watched from the monitor thread until the check is hooked
+- `GameTweaks` – gameplay changes from SOLS.asi, all off by default: `NoCityDrag`, `SwimCap` (`SwimCapStep` is uncalibrated), `CameraBigObjects`
+- `Backstab` (no knife stealth kill for you), `DriverFire` (the driver's own drive-by shots are blocked), `Unbreakable` (listed model ids can't break; `[unbreakable] Models=`): off by default
+- `EmptyGun` – keeps your empty guns selectable. Needs the CPed/CWeapon layout of your build in `[emptygun]` (no defaults, see below); stays off until every value is set
+- `GameSites.h` / `IniParse.h` – shared address helpers and pure ini parsers (`tools/iniparse_selftest.cpp` checks the parsers natively)
 - `spike_abi.h` / `gta_min.h` – `SafeRead` / `SafeCopy` helpers and the few GTA SA 1.0 US structs used
 
 No plugin-sdk needed. MinHook and SafetyHook are fetched by CMake.
@@ -57,6 +63,13 @@ ChatLogs=0
 ClientFixes=1
 AlphaFix=1
 LeanBoost=0
+StockGuards=1
+AddonFix=1
+GameTweaks=0
+Backstab=0
+DriverFire=0
+Unbreakable=0
+EmptyGun=0
 [clientfixes]
 PedOcclusion=1
 HideClassButtons=0
@@ -75,6 +88,33 @@ SkipGroups=
 [bar]
 OffsetX=0
 OffsetY=0
+[stockguards]
+TaskSlots=1
+PedCollision=1
+HitColModels=1
+FxTexture=1
+AnimNodes=1
+[gametweaks]
+NoCityDrag=0
+SwimCap=0
+SwimCapStep=0.15
+CameraBigObjects=0
+[unbreakable]
+Models=
+[emptygun]
+; no defaults on purpose: copy these from plugin-sdk (CPed.h, CWeapon.h, eWeaponType, eWeaponState) or confirm them in ReClass.
+; decimal or 0x hex. PedActiveSlotSize is 1 or 4 (bytes).
+PedWeapons=
+WeaponStride=
+PedActiveSlot=
+PedActiveSlotSize=
+WeaponType=
+WeaponState=
+WeaponAmmoClip=
+WeaponAmmoTotal=
+TypeUnarmed=
+StateReady=
+StateOutOfAmmo=
 [bubble]
 OffsetX=0
 OffsetY=0
