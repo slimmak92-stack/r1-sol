@@ -311,6 +311,24 @@ bool WriteCode(uintptr_t addr, const void* bytes, size_t n) {
     return true;
 }
 
+// Which module owns the code an E8/E9 at `addr` jumps to (to tell SilentPatch from another mod in the log).
+void DescribeBranch(uintptr_t addr, char* out, size_t n) {
+    out[0] = '\0';
+    uint8_t op = 0; int32_t rel = 0;
+    if (!SafeRead(reinterpret_cast<const void*>(addr), op) || (op != 0xE8 && op != 0xE9)
+        || !SafeCopy(reinterpret_cast<const void*>(addr + 1), &rel, 4)) { strcpy_s(out, n, "(not a call/jmp)"); return; }
+    const uintptr_t target = addr + 5 + static_cast<intptr_t>(rel);
+    HMODULE hm = nullptr;
+    char path[MAX_PATH] = {};
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCSTR>(target), &hm) && hm && GetModuleFileNameA(hm, path, MAX_PATH)) {
+        const char* b = std::strrchr(path, '\\');
+        _snprintf_s(out, n, _TRUNCATE, "%p in %s", reinterpret_cast<void*>(target), b ? b + 1 : path);
+    } else {
+        _snprintf_s(out, n, _TRUNCATE, "%p (no module: allocated code, or inside gta_sa.exe)", reinterpret_cast<void*>(target));
+    }
+}
+
 void InstallRemap() {
     static bool s_done = false;
     if (s_done) return;
@@ -327,8 +345,21 @@ void InstallRemap() {
         Logf("dirt: remap: could not read the game code -- skipped");
         return;
     }
+    uint8_t sdBytes[5] = {}, ccBytes[5] = {};
+    SafeCopy(reinterpret_cast<const void*>(kFnSetDirtTextures), sdBytes, 5);
+    SafeCopy(reinterpret_cast<const void*>(kCallFindEditable), ccBytes, 5);
+    char sdTo[320], ccTo[320];
+    DescribeBranch(kFnSetDirtTextures, sdTo, sizeof sdTo);
+    DescribeBranch(kCallFindEditable, ccTo, sizeof ccTo);
     if (setDirtFirst == 0xE9 || callOp != 0xE8) {
-        Logf("dirt: remap: SetDirtTextures / SetClump are already hooked (SilentPatch or another mod) -- left alone");
+        Logf("dirt: remap: NOT installed. SetDirtTextures (0x5D5DB0) = %02X %02X %02X %02X %02X -> %s", sdBytes[0], sdBytes[1], sdBytes[2], sdBytes[3], sdBytes[4], sdTo);
+        Logf("dirt: remap: NOT installed. SetClump call (0x4C9648) = %02X %02X %02X %02X %02X -> %s", ccBytes[0], ccBytes[1], ccBytes[2], ccBytes[3], ccBytes[4], ccTo);
+        if (std::strstr(sdTo, "ilentPatch") || std::strstr(ccTo, "ilentPatch"))
+            Logf("dirt: remap: SilentPatch IS loaded and already does this dirt fix. Delete SilentPatchSA.asi (game folder, scripts or plugins) to drop it");
+        else if (setDirtFirst == 0xE9)
+            Logf("dirt: remap: another mod already replaced SetDirtTextures; chabar leaves it alone");
+        else
+            Logf("dirt: remap: the SetClump call is not the 1.0 US code (first byte %02X, not E8) -- this exe differs, so the port is skipped", callOp);
         return;
     }
     const uintptr_t target = kCallFindEditable + 5 + static_cast<intptr_t>(callRel);
