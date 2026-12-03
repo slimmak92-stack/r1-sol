@@ -66,10 +66,11 @@ constexpr uint8_t kBubbleAlpha[kBubbleW * kBubbleH] = {
 
 
 // ================= CONFIG (tune here) =================
-constexpr float kDotOuter   = 6.0f;   // black outline circle diameter (px)
-constexpr float kDotInner   = 4.0f;   // colored circle diameter (px)
-constexpr float kStep       = 6.0f;   // distance between circle centers (px)
-constexpr float kBaseY      = 21.0f;  // bar offset below nametag point (px)
+constexpr float kDotOuter   = 7.0f;   // black outline circle diameter (px)
+constexpr float kDotInner   = 5.4f;   // colored ring diameter (px)
+constexpr float kDotCore    = 2.4f;   // dark centre of each ring (px) - the "bullseye" look
+constexpr float kStep       = 7.0f;   // distance between circle centers (px)
+constexpr float kBaseY      = 23.0f;  // bar offset below nametag point (px)
 
 constexpr float kFadeStart  = 25.0f;  // fully visible up to here (meters)
 constexpr float kFadeEnd    = 50.0f;  // invisible from here (meters)
@@ -80,6 +81,9 @@ constexpr float kScaleFrom  = 10.0f;  // meters where shrinking begins
 // colors (RGB)
 constexpr DWORD kHealthFill  = 0xD21414; // bright red
 constexpr DWORD kEmptyFill   = 0x4A0A0A; // dark red (lost health)
+constexpr DWORD kHealthCore  = 0x5A0606; // centre of a full health ring
+constexpr DWORD kEmptyCore   = 0x140202; // centre of an empty ring
+constexpr DWORD kArmourCore  = 0x7A5A00; // centre of a full armour ring
 constexpr DWORD kArmourFill  = 0xF2B705; // yellow/orange (armour)
 constexpr DWORD kTrailFill   = 0xFFE9C8; // pale "just lost" trail
 constexpr DWORD kOutline     = 0x000000;
@@ -97,7 +101,7 @@ constexpr bool kHideHealthbarsOnDialog = false;
 // nametag font (SA-MP R1). Same as /fontsize but ONLY for the nametag font, chat stays normal.
 // /fontsize -3 = 6 px smaller (SA-MP does fontsize*2). Do NOT also type /fontsize -3.
 constexpr bool kShrinkNametagFont = true;
-constexpr int  kNametagFontShrink = 6;
+constexpr int  kNametagFontShrink = 2;   // was 6; bigger name text so the bar is narrower than the name
 
 // typing bubble (TypingBubble.h bitmap drawn above a player's nametag)
 constexpr float kBubbleScale    = 1.0f;  // bitmap size multiplier (1.0 = drawn 1:1, 15px, like samp's hourglass glyph)
@@ -127,7 +131,7 @@ struct Vec3 { float x, y, z; };
 struct TLVertex { float x, y, z, rhw; D3DCOLOR color; };
 using CalcScreenCoors_t = bool(__cdecl*)(const Vec3*, Vec3*, float*, float*, bool, bool);
 
-std::array<TLVertex, kSquares * 6 * kSeg * 3> g_buf{};
+std::array<TLVertex, kSquares * 8 * kSeg * 3> g_buf{};
 struct Tab { float c[kSeg + 1], s[kSeg + 1]; Tab() { for (int i = 0; i <= kSeg; ++i) { c[i] = std::cos(2.0f * kPi * i / kSeg); s[i] = std::sin(2.0f * kPi * i / kSeg); } } };
 const Tab g_tab;
 size_t g_n = 0;
@@ -416,7 +420,7 @@ inline float Clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 inline DWORD WithA(DWORD a, DWORD rgb) { return (a << 24) | rgb; }
 
 void PushBar(float cx0, float y, float hp, float hpShown, float ar, float arShown, DWORD alpha, float s) {
-    const float step = kStep * s, outer = kDotOuter * s, inner = kDotInner * s;
+    const float step = kStep * s, outer = kDotOuter * s, inner = kDotInner * s, core = kDotCore * s;
     const float startX = std::floor(cx0 - step * kSquares * 0.5f + step * 0.5f);
     const float cy = std::floor(y);
     const DWORD trailA = (alpha * 217u) / 255u;
@@ -433,6 +437,10 @@ void PushBar(float cx0, float y, float hp, float hpShown, float ar, float arShow
         layer(hp, alpha, kHealthFill);
         if (arShown > ar + 0.01f) layer(arShown, trailA, kTrailFill);
         layer(ar, alpha, kArmourFill);
+        // dark centre dot: ring look like the reference (colour follows what fills this dot)
+        const bool hasAr = Clamp01(ar / 10.0f - i) >= 0.5f;
+        const bool hasHp = Clamp01(hp / 10.0f - i) >= 0.5f;
+        PushCircle(cx, cy, core, WithA(alpha, hasAr ? kArmourCore : (hasHp ? kHealthCore : kEmptyCore)), 1e9f);
     }
 }
 

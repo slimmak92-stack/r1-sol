@@ -15,7 +15,7 @@ cmake --build build --config Release
 ```
 
 ## Modules (src/)
-- `main.cpp` – circle health/armour bar, drain trail, typing bubble, nametag font shrink
+- `main.cpp` – ring-style (bullseye) health/armour bar, drain trail, typing bubble, nametag font shrink
 - `EarlyPatches` – pool/cache enlargements, video-mode fix, load guards
 - `FpsFixes` – frame-rate dependent fixes (doors, swimming, siren/horn, etc.)
 - `SampDamageFix` – keeps EBX in samp's ComputeDamageResponse hook (R1)
