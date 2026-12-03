@@ -24,6 +24,7 @@
 #include "LightPools.h"
 #include "Dirt.h"
 #include "ReloadRing.h"
+#include "ScreenFx.h"
 #include "Labels.h"
 #include "RemoveCap.h"
 #include "ChatLogs.h"
@@ -161,7 +162,7 @@ bool g_bubbleAll = false;
 float g_bubbleY = kBubbleY, g_bubbleX = kBubbleX;
 float g_barX = 0.0f, g_barY = 0.0f; // nudge the whole health bar (px at close range)
 struct Modules {
-    bool early = true, fps = true, damage = true, light = true, ring = true, dirt = true, labels = true;
+    bool early = true, fps = true, damage = true, light = true, ring = true, dirt = true, labels = true, screenfx = true;
     bool rbcap = true, codsmp = true, watchdog = true, chatlogs = false;   // ported from SOLS.asi
     bool clientfixes = true, alphafix = true, leanboost = false;           // ported from SOLS.asi
     bool stockguards = true, addonfix = true;                              // ported from SOLS.asi: crash guards for stock-game and samp.dll faults
@@ -185,6 +186,7 @@ void LoadIni() {
     g_mod.dirt = GetPrivateProfileIntA("modules", "Dirt", 1, path) != 0;
     g_mod.light = GetPrivateProfileIntA("modules", "LightPools", 1, path) != 0;
     g_mod.ring = GetPrivateProfileIntA("modules", "ReloadRing", 1, path) != 0;
+    g_mod.screenfx = GetPrivateProfileIntA("modules", "ScreenFx", 1, path) != 0;
     g_mod.labels = GetPrivateProfileIntA("modules", "Labels", 1, path) != 0;
     g_mod.rbcap = GetPrivateProfileIntA("modules", "RemoveCap", 1, path) != 0;
     g_mod.codsmp = GetPrivateProfileIntA("modules", "CodsmpGuard", 1, path) != 0;
@@ -241,6 +243,10 @@ void LoadIni() {
     clientfixes::Configure(GetPrivateProfileIntA("clientfixes", "PedOcclusion", 1, path) != 0,
                            GetPrivateProfileIntA("clientfixes", "HideClassButtons", 0, path) != 0);
     labels::SetHideTyping(GetPrivateProfileIntA("labels", "HideTyping", 0, path) != 0);
+    screenfx::Configure(GetPrivateProfileIntA("screenfx", "CRT", 1, path) != 0,
+                        GetPrivateProfileIntA("screenfx", "CRTStrength", 100, path),
+                        GetPrivateProfileIntA("screenfx", "FilmGrain", 1, path) != 0,
+                        GetPrivateProfileIntA("screenfx", "GrainStrength", 25, path));
     g_testDraw = GetPrivateProfileIntA("debug", "TestDraw", 0, path) != 0;
     g_bubbleY = (float)(int)GetPrivateProfileIntA("bubble", "OffsetY", (int)kBubbleY, path);
     g_bubbleX = (float)(int)GetPrivateProfileIntA("bubble", "OffsetX", (int)kBubbleX, path);
@@ -599,6 +605,7 @@ HRESULT __stdcall HookEndScene(IDirect3DDevice9* dev) {
         if (!s_logged) { s_logged = true; Log("chabar: EndScene hook running"); }
         InterlockedIncrement(&g_beat);
         if (g_mod.ring) reloadring::Draw(dev);
+        if (g_mod.screenfx) screenfx::Draw(dev);
     }
     return g_origEndScene(dev);
 }
@@ -776,6 +783,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID) {
         InterlockedExchange(&g_running, 0);
         if (g_mod.chatlogs && InterlockedCompareExchange(&g_chatBusy, 1, 0) == 0) { chatlogs::Flush(); InterlockedExchange(&g_chatBusy, 0); }
         labels::Uninstall();
+        screenfx::Release();
         if (g_mhInit) { MH_DisableHook(MH_ALL_HOOKS); MH_Uninitialize(); g_mhInit = false; g_hooked = false; }
         if (g_initThread) { CloseHandle(g_initThread); g_initThread = nullptr; }
         if (g_monThread) { CloseHandle(g_monThread); g_monThread = nullptr; }

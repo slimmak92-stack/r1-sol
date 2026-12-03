@@ -21,6 +21,7 @@ cmake --build build --config Release
 - `SampDamageFix` – keeps EBX in samp's ComputeDamageResponse hook (R1)
 - `Dirt` – rebuilds blank vehicle grime textures from vehicle.txd and renders each car's own dirt level (needs SilentPatch). Cars with a driver also get dirtier by the distance they drive (`DriveBuildup`, `MetresPerLevel`; the default is uncalibrated). Math is in `DirtMath.h`, checked by `tools/dirtmath_selftest.cpp`
 - `LightPools` – lamp light pools also fall on large static objects
+- `ScreenFx` – CRT scanlines + film grain overlay ported from ManhuntHUD (FX.cpp), drawn over the finished frame from the EndScene hook. The grain uses ManhuntHUD's own 64x64 noise texture, embedded in `ScreenFx.cpp` (no txd needed). `[screenfx]` in the ini
 - `ReloadRing` – ring around the screen centre while reloading (EndScene hook)
 - `Labels` – hooks samp's 3D-label text draw: `{FAFA01}` in a nametag draws samp's hourglass (AFK) glyph, `{FAFA02}` marks the player as typing (chabar draws its own bubble). Needs 0.3DL R1 offsets, signature-checked
 - `RemoveCap` – raises samp's RemoveBuilding list from 1000 to 8192 entries (ported from SOLS.asi). samp 0.3.DL R1 offsets only; code bytes and image size are checked first, otherwise it stays out of the way
@@ -54,6 +55,7 @@ FpsFixes=1
 SampDamageFix=1
 LightPools=1
 ReloadRing=1
+ScreenFx=1
 Dirt=1
 Labels=1
 RemoveCap=1
@@ -115,6 +117,11 @@ WeaponAmmoTotal=
 TypeUnarmed=
 StateReady=
 StateOutOfAmmo=
+[screenfx]
+CRT=1
+CRTStrength=100
+FilmGrain=1
+GrainStrength=25
 [bubble]
 OffsetX=0
 OffsetY=0
