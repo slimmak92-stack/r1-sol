@@ -335,36 +335,30 @@ void InstallRemap() {
     s_done = true;
     if (!g_remapFix) { Logf("dirt: remap fix off ([dirt] RemapFix=0)"); return; }
 
-    uint8_t setDirtFirst = 0, callOp = 0;
-    int32_t callRel = 0;
-    uint8_t after[4] = {};
-    if (!SafeRead(reinterpret_cast<const void*>(kFnSetDirtTextures), setDirtFirst)
-        || !SafeRead(reinterpret_cast<const void*>(kCallFindEditable), callOp)
-        || !SafeCopy(reinterpret_cast<const void*>(kCallFindEditable + 1), &callRel, 4)
-        || !SafeCopy(reinterpret_cast<const void*>(kAfterFindEditable), after, 4)) {
+    // Stock code to be replaced. SetDirtTextures: push ebx / mov ebx,[esp+0Ch]. SetClump at 0x4C9648: the four colour
+    // resets  mov [esi+2D2h..2D5h], al  (6 bytes each) that SilentPatch overwrites with its material search.
+    static const uint8_t kSetDirtHead[5] = { 0x53, 0x8B, 0x5C, 0x24, 0x0C };
+    static const uint8_t kColourResets[24] = {
+        0x88, 0x86, 0xD2, 0x02, 0x00, 0x00, 0x88, 0x86, 0xD3, 0x02, 0x00, 0x00,
+        0x88, 0x86, 0xD4, 0x02, 0x00, 0x00, 0x88, 0x86, 0xD5, 0x02, 0x00, 0x00 };
+    uint8_t sd[5] = {}, cc[24] = {};
+    if (!SafeCopy(reinterpret_cast<const void*>(kFnSetDirtTextures), sd, sizeof sd)
+        || !SafeCopy(reinterpret_cast<const void*>(kCallFindEditable), cc, sizeof cc)) {
         Logf("dirt: remap: could not read the game code -- skipped");
         return;
     }
-    uint8_t sdBytes[5] = {}, ccBytes[5] = {};
-    SafeCopy(reinterpret_cast<const void*>(kFnSetDirtTextures), sdBytes, 5);
-    SafeCopy(reinterpret_cast<const void*>(kCallFindEditable), ccBytes, 5);
-    char sdTo[320], ccTo[320];
-    DescribeBranch(kFnSetDirtTextures, sdTo, sizeof sdTo);
-    DescribeBranch(kCallFindEditable, ccTo, sizeof ccTo);
-    if (setDirtFirst == 0xE9 || callOp != 0xE8) {
-        Logf("dirt: remap: NOT installed. SetDirtTextures (0x5D5DB0) = %02X %02X %02X %02X %02X -> %s", sdBytes[0], sdBytes[1], sdBytes[2], sdBytes[3], sdBytes[4], sdTo);
-        Logf("dirt: remap: NOT installed. SetClump call (0x4C9648) = %02X %02X %02X %02X %02X -> %s", ccBytes[0], ccBytes[1], ccBytes[2], ccBytes[3], ccBytes[4], ccTo);
+    const bool sdStock = std::memcmp(sd, kSetDirtHead, sizeof sd) == 0;
+    const bool ccStock = std::memcmp(cc, kColourResets, sizeof cc) == 0;
+    if (!sdStock || !ccStock) {
+        char sdTo[320], ccTo[320];
+        DescribeBranch(kFnSetDirtTextures, sdTo, sizeof sdTo);
+        DescribeBranch(kCallFindEditable, ccTo, sizeof ccTo);
+        Logf("dirt: remap: NOT installed. SetDirtTextures (0x5D5DB0) = %02X %02X %02X %02X %02X (%s) -> %s", sd[0], sd[1], sd[2], sd[3], sd[4], sdStock ? "stock" : "changed", sdTo);
+        Logf("dirt: remap: NOT installed. SetClump site (0x4C9648) = %02X %02X %02X %02X %02X %02X %02X %02X %02X (%s) -> %s", cc[0], cc[1], cc[2], cc[3], cc[4], cc[5], cc[6], cc[7], cc[8], ccStock ? "stock" : "changed", ccTo);
         if (std::strstr(sdTo, "ilentPatch") || std::strstr(ccTo, "ilentPatch"))
-            Logf("dirt: remap: SilentPatch IS loaded and already does this dirt fix. Delete SilentPatchSA.asi (game folder, scripts or plugins) to drop it");
-        else if (setDirtFirst == 0xE9)
-            Logf("dirt: remap: another mod already replaced SetDirtTextures; chabar leaves it alone");
+            Logf("dirt: remap: SilentPatch IS loaded and already does this dirt fix. Delete SilentPatchSA.asi to drop it");
         else
-            Logf("dirt: remap: the SetClump call is not the 1.0 US code (first byte %02X, not E8) -- this exe differs, so the port is skipped", callOp);
-        return;
-    }
-    const uintptr_t target = kCallFindEditable + 5 + static_cast<intptr_t>(callRel);
-    if (target < kExeLow || target >= kExeHigh) {
-        Logf("dirt: remap: the SetClump call goes outside gta_sa.exe (%p) -- already hooked, left alone", reinterpret_cast<void*>(target));
+            Logf("dirt: remap: another mod changed this code (or the exe is not 1.0 US); chabar leaves it alone");
         return;
     }
     uintptr_t* vmt = nullptr;
@@ -374,19 +368,19 @@ void InstallRemap() {
         Logf("dirt: remap: CVehicleModelInfo vtable not found -- skipped");
         return;
     }
-    Logf("dirt: remap: SetClump bytes before patch: call %p, after %02X %02X %02X %02X; vtable %p, Shutdown %p",
-         reinterpret_cast<void*>(target), after[0], after[1], after[2], after[3], static_cast<void*>(vmt), orig);
+    Logf("dirt: remap: stock code verified; vtable %p, Shutdown %p", static_cast<void*>(vmt), orig);
 
     g_origShutdown = reinterpret_cast<ShutdownFn>(orig);
     const uintptr_t hookAddr = reinterpret_cast<uintptr_t>(&HookFindEditable);
     const int32_t rel = static_cast<int32_t>(hookAddr - (kCallFindEditable + 5));
-    uint8_t call[5] = { 0xE8 };
-    std::memcpy(call + 1, &rel, 4);
+    uint8_t patch[9] = { 0xE8 };                                      // call HookFindEditable ; mov ecx,esi ; jmp +0F  (SilentPatch's layout)
+    std::memcpy(patch + 1, &rel, 4);
+    std::memcpy(patch + 5, kAfterFindPatch, 4);
     const uintptr_t newShutdown = reinterpret_cast<uintptr_t>(&HookShutdown);
 
     g_setDirt = safetyhook::create_inline(reinterpret_cast<void*>(kFnSetDirtTextures), reinterpret_cast<void*>(&HookSetDirtTextures));
     if (!static_cast<bool>(g_setDirt)) { Logf("dirt: remap: SetDirtTextures hook FAILED -- skipped"); return; }
-    if (!WriteCode(kCallFindEditable, call, 5) || !WriteCode(kAfterFindEditable, kAfterFindPatch, 4)
+    if (!WriteCode(kCallFindEditable, patch, sizeof patch)
         || !WriteCode(reinterpret_cast<uintptr_t>(vmt + kVmtShutdownSlot), &newShutdown, 4)) {
         Logf("dirt: remap: writing the SetClump / Shutdown patches FAILED");
         return;
