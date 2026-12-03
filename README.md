@@ -19,7 +19,7 @@ cmake --build build --config Release
 - `EarlyPatches` – pool/cache enlargements, video-mode fix, load guards
 - `FpsFixes` – frame-rate dependent fixes (doors, swimming, siren/horn, etc.)
 - `SampDamageFix` – keeps EBX in samp's ComputeDamageResponse hook (R1)
-- `Dirt` – rebuilds blank vehicle grime textures from vehicle.txd and renders each car's own dirt level (needs SilentPatch). Cars with a driver also get dirtier by the distance they drive (`DriveBuildup`, `MetresPerLevel`; the default is uncalibrated). Math is in `DirtMath.h`, checked by `tools/dirtmath_selftest.cpp`
+- `Dirt` – rebuilds blank vehicle grime textures from vehicle.txd and renders each car's own dirt level (SilentPatch is not needed: its vehicle-dirt fix is ported in, `[dirt] RemapFix=1`). Cars with a driver also get dirtier by the distance they drive (`DriveBuildup`, `MetresPerLevel`; the default is uncalibrated). Math is in `DirtMath.h`, checked by `tools/dirtmath_selftest.cpp`. If `vehiclegrunge256` in vehicle.txd is solid white (no dirt), a built-in tileable dirt pattern (`DirtGrunge.h`, checked by `tools/dirtgrunge_selftest.cpp`) is used instead
 - `LightPools` – lamp light pools also fall on large static objects
 - `ScreenFx` – CRT scanlines + film grain overlay ported from ManhuntHUD (FX.cpp), drawn over the finished frame from the EndScene hook. The grain uses ManhuntHUD's own 64x64 noise texture, embedded in `ScreenFx.cpp` (no txd needed). `[screenfx]` in the ini
 - `ReloadRing` – ring around the screen centre while reloading (EndScene hook)
@@ -80,6 +80,7 @@ CarHeadlights=0
 [labels]
 HideTyping=0
 [dirt]
+RemapFix=1
 Rate=1.0
 RemoteCars=1
 DriveBuildup=1

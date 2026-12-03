@@ -6,11 +6,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 #include <vector>
 
 #include "spike_abi.h"
 #include "gta_min.h"
 #include "DirtMath.h"
+#include "DirtGrunge.h"
 
 namespace dirt {
 namespace {
@@ -110,7 +112,17 @@ void FixGrime() {
 
     std::vector<uint8_t> src;
     int w = 0, h = 0;
-    if (!ReadGrunge(src, w, h)) { Logf("dirt: grime textures are blank and vehicle.txd's grunge could not be read"); return; }
+    if (!ReadGrunge(src, w, h)) {
+        // vehicle.txd missing/unreadable: build the pattern ourselves (the grime textures are 256x256)
+        w = h = 256;
+        src.assign(static_cast<size_t>(w) * h * 4, 255);
+        GenerateGrunge(src.data(), w, h);
+        Logf("dirt: grime textures are blank and vehicle.txd's grunge could not be read -- using the built-in dirt pattern");
+    } else if (IsBlankGrunge(src.data(), w, h)) {
+        // vehicle.txd carries vehiclegrunge256 as a solid white square: there is no dirt to copy
+        GenerateGrunge(src.data(), w, h);
+        Logf("dirt: vehicle.txd's vehiclegrunge256 is solid white (no dirt in it) -- using the built-in dirt pattern");
+    }
 
     int done = 0;
     for (int i = 0; i < kGrimeLevels; ++i) {
@@ -132,6 +144,224 @@ void FixGrime() {
     }
     Logf("dirt: rebuilt %d of %d grime textures, level 15 has grime now: %s", done, kGrimeLevels,
          Blank(tex[kGrimeLevels - 1]) ? "NO" : "yes");
+}
+
+// ---- SilentPatch's vehicle-dirt fix, ported (SilentPatchSA ModelInfoSA.cpp: RemapDirt, FindEditableMaterialList,
+// Shutdown_CarDirtFix). Without it the game keeps at most 32 "vehiclegrunge256" materials per model and a car's dirt
+// level is not applied to all of them. GTA SA 1.0 US only, signature-checked; skipped when SilentPatch (or anything
+// else) already hooked the same spots. Layout offsets come from SilentPatch's CVehicleModelInfo / RenderWare 3.6.
+constexpr uintptr_t kFnRpMaterialSetTexture = 0x74DBC0;           // cdecl (RpMaterial*, RwTexture*)
+constexpr uintptr_t kCallFindEditable = 0x4C9648;                 // call inside CVehicleModelInfo::SetClump
+constexpr uintptr_t kAfterFindEditable = 0x4C964D;                // 4 bytes SilentPatch rewrites right after it
+constexpr uintptr_t kModelInfoVmtPtr = 0x4C75FC;                  // operand holding CVehicleModelInfo's vtable address
+constexpr int kVmtShutdownSlot = 7;
+const uint8_t kAfterFindPatch[4] = { 0x8B, 0xCE, 0xEB, 0x0F };   // mov ecx, esi ; jmp +0F (SilentPatch's bytes)
+constexpr int kMiVehStruct = 0x5C, kMiDirtStatic = 0x230, kMiDirtMore = 0x2A8, kMiDirtNum = 0x2AC, kMiColours = 0x2D2;
+constexpr int kStaticDirt = 30, kMaxEditable = 512;
+constexpr int kVsExtras = 0x2F4, kVsNumExtras = 0x30C;            // CVehicleStructure::m_apExtras[6], m_nNumExtras
+constexpr int kClumpAtomicList = 8, kAtomicGeometry = 0x18, kAtomicInClump = 0x40;   // RpClump / RpAtomic
+constexpr int kGeoMaterials = 0x20, kGeoNumMaterials = 0x24, kTexName = 0x10;        // RpGeometry matList / RwTexture::name
+constexpr uintptr_t kExeLow = 0x401000, kExeHigh = 0x820000;
+
+using RpMaterialSetTexture_t = void*(__cdecl*)(void*, void*);
+using ShutdownFn = void(__fastcall*)(void*, void*);
+
+struct EditableEntry { void* mi; void** more; };
+EditableEntry g_editable[1024];
+int g_editableCount = 0;
+SRWLOCK g_editableLock = SRWLOCK_INIT;
+SafetyHookInline g_setDirt{};
+ShutdownFn g_origShutdown = nullptr;
+bool g_remapFix = true;              // [dirt] RemapFix
+bool g_remapInstalled = false;
+
+EditableEntry* FindEntry(void* mi) {
+    for (int i = 0; i < g_editableCount; ++i) if (g_editable[i].mi == mi) return &g_editable[i];
+    return nullptr;
+}
+
+// Pointers only, no C++ objects: __try is allowed.
+bool IsGrunge(void* material) {
+    void* tex = *reinterpret_cast<void**>(material);                  // RpMaterial::texture
+    if (!tex) return false;
+    const char* name = reinterpret_cast<const char*>(tex) + kTexName;
+    return _strnicmp(name, "vehiclegrunge256", 32) == 0;
+}
+
+void CollectAtomic(void* atomic, void** out, int& n) {
+    if (!atomic) return;
+    uint8_t* geo = *reinterpret_cast<uint8_t**>(static_cast<uint8_t*>(atomic) + kAtomicGeometry);
+    if (!geo) return;
+    void** mats = *reinterpret_cast<void***>(geo + kGeoMaterials);
+    const int count = *reinterpret_cast<int*>(geo + kGeoNumMaterials);
+    if (!mats || count < 0 || count > 1024) return;
+    for (int i = 0; i < count && n < kMaxEditable; ++i)
+        if (mats[i] && IsGrunge(mats[i])) out[n++] = mats[i];
+}
+
+bool CollectEditable(uint8_t* mi, void** out, int& n) {
+    __try {
+        n = 0;
+        uint8_t* clump = *reinterpret_cast<uint8_t**>(mi + 0x1C);     // CBaseModelInfo::pRwObject
+        if (!clump) return true;
+        uint8_t* head = clump + kClumpAtomicList;                     // list anchor, its .next is the first link
+        int guard = 0;
+        for (uint8_t* link = *reinterpret_cast<uint8_t**>(head); link && link != head && guard < 256; link = *reinterpret_cast<uint8_t**>(link), ++guard)
+            CollectAtomic(link - kAtomicInClump, out, n);
+        uint8_t* vs = *reinterpret_cast<uint8_t**>(mi + kMiVehStruct);
+        if (vs) {
+            const int extras = *(vs + kVsNumExtras);
+            for (int i = 0; i < extras && i < 6; ++i) CollectAtomic(*reinterpret_cast<void**>(vs + kVsExtras + i * 4), out, n);
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        n = 0;
+        return false;
+    }
+}
+
+// Replaces the stock material search: no 32-entry limit, remainder in a heap array.
+void __fastcall HookFindEditable(void* mi, void*) {
+    auto* m = static_cast<uint8_t*>(mi);
+    void* found[kMaxEditable];
+    int n = 0;
+    const bool ok = CollectEditable(m, found, n);
+    static int s_logged = 0;
+    if (s_logged < 6) { ++s_logged; Logf("dirt: remap: model info %p has %d dirt materials%s", mi, n, ok ? "" : " (read faulted, left clean)"); }
+
+    AcquireSRWLockExclusive(&g_editableLock);
+    EditableEntry* e = FindEntry(mi);
+    if (e && e->more) { std::free(e->more); e->more = nullptr; }
+    void** more = nullptr;
+    if (n > kStaticDirt) {
+        more = static_cast<void**>(std::malloc(sizeof(void*) * (n - kStaticDirt)));
+        if (!more) n = kStaticDirt;
+    }
+    if (!e && g_editableCount < static_cast<int>(sizeof g_editable / sizeof g_editable[0])) e = &g_editable[g_editableCount++];
+    if (e) { e->mi = mi; e->more = more; }
+    else if (more) { std::free(more); more = nullptr; n = n > kStaticDirt ? kStaticDirt : n; }   // registry full: this model stays stock
+    ReleaseSRWLockExclusive(&g_editableLock);
+    void** stat = reinterpret_cast<void**>(m + kMiDirtStatic);
+    if (!e) {   // registry full: leave the model with no dirt materials (all null / zero is safe for the stock code too)
+        for (int i = 0; i < kStaticDirt; ++i) stat[i] = nullptr;
+        *reinterpret_cast<void***>(m + kMiDirtMore) = nullptr;
+        *reinterpret_cast<size_t*>(m + kMiDirtNum) = 0;
+        return;
+    }
+
+    for (int i = 0; i < n && i < kStaticDirt; ++i) stat[i] = found[i];
+    for (int i = n; i < kStaticDirt; ++i) stat[i] = nullptr;
+    if (more) std::memcpy(more, found + kStaticDirt, sizeof(void*) * (n - kStaticDirt));
+    *reinterpret_cast<void***>(m + kMiDirtMore) = more;
+    *reinterpret_cast<size_t*>(m + kMiDirtNum) = static_cast<size_t>(n);
+    for (int i = 0; i < 4; ++i) *reinterpret_cast<int8_t*>(m + kMiColours + i) = -1;   // same colour reset SilentPatch does
+}
+
+// Frees our heap array when the model info shuts down, then runs the real Shutdown.
+void __fastcall HookShutdown(void* mi, void*) {
+    AcquireSRWLockExclusive(&g_editableLock);
+    for (int i = 0; i < g_editableCount; ++i) {
+        if (g_editable[i].mi != mi) continue;
+        std::free(g_editable[i].more);
+        g_editable[i] = g_editable[--g_editableCount];
+        break;
+    }
+    ReleaseSRWLockExclusive(&g_editableLock);
+    if (g_origShutdown) g_origShutdown(mi, nullptr);
+}
+
+bool ApplyDirt(uint8_t* m, int dirtId) {
+    __try {
+        void* tex = reinterpret_cast<void**>(kDirtTextures)[dirtId & 0xF];
+        if (!tex) return true;
+        auto setTex = reinterpret_cast<RpMaterialSetTexture_t>(kFnRpMaterialSetTexture);
+        const size_t num = *reinterpret_cast<size_t*>(m + kMiDirtNum);
+        if (num > static_cast<size_t>(kMaxEditable)) return false;
+        void** stat = reinterpret_cast<void**>(m + kMiDirtStatic);
+        size_t i = 0;
+        for (const size_t j = num < static_cast<size_t>(kStaticDirt) ? num : static_cast<size_t>(kStaticDirt); i < j; ++i) setTex(stat[i], tex);
+        void** more = *reinterpret_cast<void***>(m + kMiDirtMore);
+        if (more) for (; i < num; ++i) setTex(more[i - kStaticDirt], tex);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// SilentPatch's RemapDirt: every dirt material of the model gets the grime texture for `dirtId`.
+// Models we did not collect (loaded before the hook) go through the stock function.
+void __cdecl HookSetDirtTextures(void* mi, int dirtId) {
+    bool ours = false;
+    AcquireSRWLockShared(&g_editableLock);
+    ours = FindEntry(mi) != nullptr;
+    ReleaseSRWLockShared(&g_editableLock);
+    if (!ours) { g_setDirt.original<SetDirtTextures_t>()(mi, dirtId); return; }
+    if (!ApplyDirt(static_cast<uint8_t*>(mi), dirtId)) {
+        static bool s_said = false;
+        if (!s_said) { s_said = true; Logf("dirt: remap: applying a dirt texture faulted -- check the offsets in Dirt.cpp"); }
+    }
+}
+
+bool WriteCode(uintptr_t addr, const void* bytes, size_t n) {
+    DWORD old = 0;
+    if (!VirtualProtect(reinterpret_cast<void*>(addr), n, PAGE_EXECUTE_READWRITE, &old)) return false;
+    std::memcpy(reinterpret_cast<void*>(addr), bytes, n);
+    VirtualProtect(reinterpret_cast<void*>(addr), n, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(addr), n);
+    return true;
+}
+
+void InstallRemap() {
+    static bool s_done = false;
+    if (s_done) return;
+    s_done = true;
+    if (!g_remapFix) { Logf("dirt: remap fix off ([dirt] RemapFix=0)"); return; }
+
+    uint8_t setDirtFirst = 0, callOp = 0;
+    int32_t callRel = 0;
+    uint8_t after[4] = {};
+    if (!SafeRead(reinterpret_cast<const void*>(kFnSetDirtTextures), setDirtFirst)
+        || !SafeRead(reinterpret_cast<const void*>(kCallFindEditable), callOp)
+        || !SafeCopy(reinterpret_cast<const void*>(kCallFindEditable + 1), &callRel, 4)
+        || !SafeCopy(reinterpret_cast<const void*>(kAfterFindEditable), after, 4)) {
+        Logf("dirt: remap: could not read the game code -- skipped");
+        return;
+    }
+    if (setDirtFirst == 0xE9 || callOp != 0xE8) {
+        Logf("dirt: remap: SetDirtTextures / SetClump are already hooked (SilentPatch or another mod) -- left alone");
+        return;
+    }
+    const uintptr_t target = kCallFindEditable + 5 + static_cast<intptr_t>(callRel);
+    if (target < kExeLow || target >= kExeHigh) {
+        Logf("dirt: remap: the SetClump call goes outside gta_sa.exe (%p) -- already hooked, left alone", reinterpret_cast<void*>(target));
+        return;
+    }
+    uintptr_t* vmt = nullptr;
+    void* orig = nullptr;
+    if (!SafeRead(reinterpret_cast<const void*>(kModelInfoVmtPtr), vmt) || !vmt
+        || !SafeRead(vmt + kVmtShutdownSlot, orig) || !orig) {
+        Logf("dirt: remap: CVehicleModelInfo vtable not found -- skipped");
+        return;
+    }
+    Logf("dirt: remap: SetClump bytes before patch: call %p, after %02X %02X %02X %02X; vtable %p, Shutdown %p",
+         reinterpret_cast<void*>(target), after[0], after[1], after[2], after[3], static_cast<void*>(vmt), orig);
+
+    g_origShutdown = reinterpret_cast<ShutdownFn>(orig);
+    const uintptr_t hookAddr = reinterpret_cast<uintptr_t>(&HookFindEditable);
+    const int32_t rel = static_cast<int32_t>(hookAddr - (kCallFindEditable + 5));
+    uint8_t call[5] = { 0xE8 };
+    std::memcpy(call + 1, &rel, 4);
+    const uintptr_t newShutdown = reinterpret_cast<uintptr_t>(&HookShutdown);
+
+    g_setDirt = safetyhook::create_inline(reinterpret_cast<void*>(kFnSetDirtTextures), reinterpret_cast<void*>(&HookSetDirtTextures));
+    if (!static_cast<bool>(g_setDirt)) { Logf("dirt: remap: SetDirtTextures hook FAILED -- skipped"); return; }
+    if (!WriteCode(kCallFindEditable, call, 5) || !WriteCode(kAfterFindEditable, kAfterFindPatch, 4)
+        || !WriteCode(reinterpret_cast<uintptr_t>(vmt + kVmtShutdownSlot), &newShutdown, 4)) {
+        Logf("dirt: remap: writing the SetClump / Shutdown patches FAILED");
+        return;
+    }
+    g_remapInstalled = true;
+    Logf("dirt: remap fix installed (SilentPatch's SetDirtTextures, material search and Shutdown, ported)");
 }
 
 // Stock CVehicle::MakeDirty (ground contact -> dirt, wet road -> cleaner). Runs the same on every server:
@@ -216,7 +446,7 @@ void __fastcall HookRender(void* veh, void*) {
         ++s_logged;
         Logf("dirt: Render hook running, model %u dirt level %.2f", (unsigned)model, dirt);
     }
-    // Per-car dirt level only with SilentPatch's SetDirtTextures (it starts with a jmp); stock Render does its own.
+    // Per-car dirt level through SetDirtTextures once it is hooked (SilentPatch's, or our own port: it starts with a jmp); stock Render does its own.
     uint8_t first = 0;
     if (SafeRead(reinterpret_cast<const void*>(kFnSetDirtTextures), first) && first == 0xE9
         && SafeRead(v + kVehModelIndex, model) && SafeRead(v + kVehDirtLevel, dirt) && model < kMaxModels) {
@@ -228,6 +458,8 @@ void __fastcall HookRender(void* veh, void*) {
 }
 
 }  // namespace
+
+void ConfigureRemap(bool on) { g_remapFix = on; }
 
 void ConfigureDrive(bool on, float metresPerLevel) {
     g_drive = on;
@@ -258,6 +490,7 @@ bool Install(void (*log)(const char* line)) {
         }
     }
     if (s_rDone) return true;
+    InstallRemap();
 
     uint8_t head[sizeof kRenderHead] = {};
     if (!SafeCopy(reinterpret_cast<const void*>(kFnRender), head, sizeof head) || std::memcmp(head, kRenderHead, sizeof head) != 0) {

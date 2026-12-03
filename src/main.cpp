@@ -713,6 +713,7 @@ DWORD WINAPI InitThread(LPVOID) {
         char mpl[32];
         GetPrivateProfileStringA("dirt", "MetresPerLevel", "400", mpl, sizeof mpl, p);
         dirt::ConfigureDrive(GetPrivateProfileIntA("dirt", "DriveBuildup", 1, p) != 0, (float)atof(mpl));
+        dirt::ConfigureRemap(GetPrivateProfileIntA("dirt", "RemapFix", 1, p) != 0);
         for (int i = 0; i < 50 && InterlockedCompareExchange(&g_running, 1, 1); ++i) {
             if (dirt::Install(&LogLine)) break;
             Sleep(100);
