@@ -242,6 +242,19 @@ void LoadIni() {
     }
     clientfixes::Configure(GetPrivateProfileIntA("clientfixes", "PedOcclusion", 1, path) != 0,
                            GetPrivateProfileIntA("clientfixes", "HideClassButtons", 0, path) != 0);
+    {
+        uint32_t fade[3] = { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu };   // unset until given in the ini
+        const char* const keys[3] = { "AlphaGeoFlagsAt", "AlphaMatAlphaAt", "AlphaModulateBit" };
+        for (int i = 0; i < 3; i++) {
+            char v[32] = {};
+            GetPrivateProfileStringA("clientfixes", keys[i], "", v, sizeof v, path);
+            if (v[0] && !iniparse::ParseUnsigned(v, fade[i])) {
+                fade[i] = 0xFFFFFFFFu;
+                Log("chabar: ini [clientfixes] %s='%s' is not a number -- left unset", keys[i], v);
+            }
+        }
+        clientfixes::ConfigureFadeLayout(fade[0], fade[1], fade[2]);
+    }
     labels::SetHideTyping(GetPrivateProfileIntA("labels", "HideTyping", 0, path) != 0);
     screenfx::Configure(GetPrivateProfileIntA("screenfx", "CRT", 1, path) != 0,
                         GetPrivateProfileIntA("screenfx", "CRTStrength", 100, path),

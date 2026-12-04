@@ -28,7 +28,7 @@ cmake --build build --config Release
 - `CodsmpGuard` – finds other ASIs' unhook-call-rehook `CreateFileA` hooks (the codsmp pattern) and routes them through one gate so two threads cannot corrupt each other's patch
 - `Watchdog` – logs a stack snapshot to `chabar.log` when the game loop stops for 10 s while the game is in front and in-game. Its heartbeat is the EndScene hook
 - `ChatLogs` – copies `SAMP\chatlog.txt` to `SAMP\sols-chatlogs\chatlog_<start time>.txt` every 2 s, one file per game session (off by default)
-- `ClientFixes` – guards against three stock crashes (a road sign that cannot be built, a ped with no animation in `PlayFootSteps`, samp's vehicle model count on private model slots), stops map occluders hiding peds (`PedOcclusion`), and optionally hides samp's spawn selection buttons (`HideClassButtons`, off by default)
+- `ClientFixes` – guards against three stock crashes (a road sign that cannot be built, a ped with no animation in `PlayFootSteps`, samp's vehicle model count on private model slots), stops map occluders hiding peds (`PedOcclusion`), and optionally hides samp's spawn selection buttons (`HideClassButtons`, off by default). Four more guards from the newer SOLS.asi: a fading model with more than 152 materials (needs three layout values in `[clientfixes]`, see below), samp's model-file reader on a downloaded file cut short, samp's object text after a failed D3D Reset, and the dynamic vertex buffer list after a failed create or Reset. Each is signature-checked and logs `clientfixes:` lines
 - `AlphaFix` – draws alpha-cutout geometry in two passes (solid, then soft edge) to remove sky fringes on trees and fences
 - `LeanBoost` – no speed from leaning forward on a motorbike (gameplay change, off by default)
 - `LightPools` also: lamp lights with oversized custom pools are toned down to stock brightness, and optional car headlight pools on large static objects (`[lightpools] CarHeadlights=1`)
@@ -75,6 +75,11 @@ EmptyGun=0
 [clientfixes]
 PedOcclusion=1
 HideClassButtons=0
+; no defaults on purpose (not in the SOLS or chabar sources): offset of RpGeometry::flags, offset of the alpha byte inside RpMaterial,
+; bit number of rpGEOMETRYMODULATEMATERIALCOLOR. The >152-material fade guard stays uninstalled until all three are set. Decimal or 0x hex.
+AlphaGeoFlagsAt=
+AlphaMatAlphaAt=
+AlphaModulateBit=
 [lightpools]
 CarHeadlights=0
 [labels]

@@ -38,3 +38,17 @@ ReloadRing (core/ReloadRing.inl), Dirt (your own rewrite), Labels (AFK glyph + t
 - `cmake -B build -A Win32 && cmake --build build --config Release`
 - Native check of the parsers: `g++ -std=c++20 -I src tools/iniparse_selftest.cpp -o t && ./t` (passed here)
 - The six modules + AddonFix were syntax-checked here only against hand-written Win32/safetyhook stubs with g++; MSVC has not seen them.
+
+## Update pass 2: newer SOLS.asi source (sols-asi-main-source.zip)
+Compared every shared file. Differences in AddonFix, AlphaFix, Backstab, ChatLogs, CodsmpGuard, DriverFire, EarlyPatches, EmptyGun, FpsFixes, LeanBoost, LightPools, RemoveCap, Unbreakable, Labels (typing/AFK part) and the spike_abi helpers are plugin-sdk includes, SOLS server-trust gating or SOLS flags only; the logic and every address/signature you already have match. Nothing to change there. StockGuards, GameTweaks and EarlyPatches signatures were checked byte-for-byte against SOLS Main.cpp: all present and equal.
+
+New and ported into ClientFixes (addresses, signatures and logic copied from SOLS ClientFixes.cpp; samp offsets are the 0.3.DL ones, checked by byte signature before any hook):
+| Guard | Where | Needs |
+|---|---|---|
+| samp model file reader cut | samp.dll+0xBDA10 (SampChunkCore.h copied from SOLS) | nothing extra |
+| samp object text after failed D3D Reset | samp.dll+0xA9AD0 | nothing extra |
+| dynamic vertex buffer create | gta_sa 0x7F5A00 | nothing extra |
+| fade model >152 materials | gta_sa 0x732480 | 3 ini values, see README `[clientfixes]` |
+Not ported: Labels tag occlusion, Dirt (yours is a separate rewrite), Compat, StreamGuard, TexCopy, Preload, DnsFallback (SOLS server host), BarEase, BirthFade, CarGun and the rest of the list above (server-driven or plugin-sdk structs not in the zips).
+
+Recipe for the three fade-guard values: in IDA/ReClass open 0x732480 (CVisibilityPlugins::RenderAtomicWithAlpha) and look at what it writes to the geometry before calling 0x7491C0: the dword it ORs a bit into is RpGeometry::flags (give its offset and the bit number), and the byte it clamps per material is the alpha of RpMaterial::color (give its offset inside RpMaterial). Models of 152 materials or fewer always go to SA's own code unchanged.
