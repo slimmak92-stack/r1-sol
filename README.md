@@ -39,6 +39,7 @@ cmake --build build --config Release
 - `GameTweaks` – gameplay changes from SOLS.asi, all off by default: `NoCityDrag`, `SwimCap` (`SwimCapStep` is uncalibrated), `CameraBigObjects`
 - `Backstab` (no knife stealth kill for you), `DriverFire` (the driver's own drive-by shots are blocked), `Unbreakable` (listed model ids can't break; `[unbreakable] Models=`): off by default
 - `EmptyGun` – keeps your empty guns selectable. Needs the CPed/CWeapon layout of your build in `[emptygun]` (no defaults, see below); stays off until every value is set
+- `Space` – ray-traced acoustic estimator ported from SOLS.asi `acoustics/Space.cpp` (off by default, `[modules] Space=1`). It traces the game's collision from the listener to each sound source and produces occlusion gains (3 bands), echo taps, around-the-corner routes and a room reverb estimate. It plays NO sound: it is the analysis half only. A mixer of yours must call `acoustics::SpaceRun` from the game thread and read `SpaceDirect` / `SpaceTaps` / `SpaceRoutes` / `SpaceRoom`. Needs three game values in `[space]`, see below
 - `GameSites.h` / `IniParse.h` – shared address helpers and pure ini parsers (`tools/iniparse_selftest.cpp` checks the parsers natively)
 - `spike_abi.h` / `gta_min.h` – `SafeRead` / `SafeCopy` helpers and the few GTA SA 1.0 US structs used
 
@@ -50,6 +51,7 @@ Exported `Chabar_MarkTyping(x, y, z)` (`__stdcall`, plain name): call about ever
 ## chabar.ini (next to chabar.asi, optional)
 ```ini
 [modules]
+Space=0
 EarlyPatches=1
 FpsFixes=1
 SampDamageFix=1
@@ -123,6 +125,15 @@ WeaponAmmoTotal=
 TypeUnarmed=
 StateReady=
 StateOutOfAmmo=
+[space]
+; no defaults on purpose (not in the SOLS or chabar sources). Space stays off until all three are set.
+; IgnoreEntityVA = runtime address of CWorld::pIgnoreEntity (a CEntity*) in gta_sa.exe 1.0 US; ColPointNormalAt / ColPointSurfaceBAt =
+; offsets inside CColPoint (0x2C bytes; the hit point is the first 12) of the normal (3 floats) and of m_nSurfaceTypeB (1 byte).
+IgnoreEntityVA=
+ColPointNormalAt=
+ColPointSurfaceBAt=
+; optional: first bytes (hex, up to 16) of CWorld::ProcessLineOfSight at 0x56BA00 on your exe, to verify the address
+LosHead=
 [screenfx]
 CRT=1
 CRTStrength=100

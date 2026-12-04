@@ -56,6 +56,7 @@ add_library(chabar SHARED
     src/Unbreakable.cpp
     src/EmptyGun.cpp
     src/AddonFix.cpp
+    src/Space.cpp
     ${MINHOOK_SOURCES}
 )
 

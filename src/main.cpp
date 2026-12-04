@@ -32,6 +32,7 @@
 #include "CodsmpGuard.h"
 #include "LeanBoost.h"
 #include "ClientFixes.h"
+#include "Space.h"
 #include "StockGuards.h"
 #include "GameTweaks.h"
 #include "Backstab.h"
@@ -166,6 +167,7 @@ struct Modules {
     bool rbcap = true, codsmp = true, watchdog = true, chatlogs = false;   // ported from SOLS.asi
     bool clientfixes = true, alphafix = true, leanboost = false;           // ported from SOLS.asi
     bool stockguards = true, addonfix = true;                              // ported from SOLS.asi: crash guards for stock-game and samp.dll faults
+    bool space = false;                                                    // ported from SOLS.asi acoustics/Space.cpp: needs [space] values, see README
     bool gametweaks = false, backstab = false, driverfire = false, unbreakable = false, emptygun = false;   // ported from SOLS.asi: gameplay changes, off by default
 } g_mod;
 bool g_lightCars = false;                 // [lightpools] CarHeadlights (off until verified in game)
@@ -174,6 +176,9 @@ volatile LONG g_beatLive = 0;             // 1 once the EndScene hook that feeds
 volatile LONG g_chatBusy = 0;             // serialises chatlogs::Tick (monitor thread) and chatlogs::Flush (detach)
 HANDLE g_monThread = nullptr;
 bool g_testDraw = false;
+
+uint8_t g_losHead[16] = {};
+size_t  g_losHeadLen = 0;
 
 void LoadIni() {
     char path[MAX_PATH];
@@ -239,6 +244,34 @@ void LoadIni() {
         rd("WeaponAmmoClip", l.weaponAmmoClip); rd("WeaponAmmoTotal", l.weaponAmmoTotal);
         rd("TypeUnarmed", l.typeUnarmed); rd("StateReady", l.stateReady); rd("StateOutOfAmmo", l.stateOutOfAmmo);
         emptygun::Configure(l);
+    }
+    g_mod.space = GetPrivateProfileIntA("modules", "Space", 0, path) != 0;
+    {
+        acoustics::LosLayout lay;
+        uint32_t* const dst[3] = { &lay.ignoreEntity, &lay.normalAt, &lay.surfaceBAt };
+        const char* const keys[3] = { "IgnoreEntityVA", "ColPointNormalAt", "ColPointSurfaceBAt" };
+        for (int i = 0; i < 3; i++) {
+            char v[32] = {};
+            GetPrivateProfileStringA("space", keys[i], "", v, sizeof v, path);
+            if (v[0] && !iniparse::ParseUnsigned(v, *dst[i])) { *dst[i] = acoustics::kUnset; Log("chabar: ini [space] %s='%s' is not a number -- left unset", keys[i], v); }
+        }
+        acoustics::Configure(lay);
+        char head[96] = {};
+        GetPrivateProfileStringA("space", "LosHead", "", head, sizeof head, path);   // e.g. "55 8B EC": hex bytes, up to 16
+        g_losHeadLen = 0;
+        for (const char* s = head; *s && g_losHeadLen != 0xFFFF;) {
+            while (*s == ' ' || *s == ',') ++s;
+            if (!*s) break;
+            char* end = nullptr;
+            const unsigned long b = std::strtoul(s, &end, 16);
+            if (end == s || b > 0xFF || g_losHeadLen >= sizeof g_losHead || (*end && *end != ' ' && *end != ',')) {
+                Log("chabar: ini [space] LosHead='%s' is not up to 16 hex bytes -- ignored", head);
+                g_losHeadLen = 0;
+                break;
+            }
+            g_losHead[g_losHeadLen++] = static_cast<uint8_t>(b);
+            s = end;
+        }
     }
     clientfixes::Configure(GetPrivateProfileIntA("clientfixes", "PedOcclusion", 1, path) != 0,
                            GetPrivateProfileIntA("clientfixes", "HideClassButtons", 0, path) != 0);
@@ -765,6 +798,7 @@ DWORD WINAPI InitThread(LPVOID) {
     if (g_mod.driverfire) driverfire::Install(&LogLine);
     if (g_mod.unbreakable) unbreakable::Install(&LogLine);
     if (g_mod.emptygun) emptygun::Install(&LogLine);
+    if (g_mod.space) acoustics::Init(&LogLine, g_losHeadLen ? g_losHead : nullptr, g_losHeadLen);
 
     reloadring::SetTest(g_testDraw);
     reloadring::SetLog(&LogLine);
