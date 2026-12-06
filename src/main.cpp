@@ -689,7 +689,6 @@ constexpr DWORD kOff_CChat_R1      = 0x2ACA10;
 constexpr DWORD kOff_AddMessage_R1 = 0x67BE0;
 constexpr DWORD kOff_CInput_R1     = 0x2ACA14;
 constexpr DWORD kOff_AddCommand_R1 = 0x69000;
-uintptr_t g_sampBase = 0;
 
 void ChatMsg(DWORD col, const char* fmt, ...) {
     if (!g_sampBase) return;
