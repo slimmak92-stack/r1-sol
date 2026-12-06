@@ -684,52 +684,6 @@ bool HookFontHeight(uintptr_t base) {
     return false;
 }
 
-// /ntrange <meters> command (SA-MP 0.3DL R1)
-constexpr DWORD kOff_CChat_R1      = 0x2ACA10;
-constexpr DWORD kOff_AddMessage_R1 = 0x67BE0;
-constexpr DWORD kOff_CInput_R1     = 0x2ACA14;
-constexpr DWORD kOff_AddCommand_R1 = 0x69000;
-
-void ChatMsg(DWORD col, const char* fmt, ...) {
-    if (!g_sampBase) return;
-    void* chat = *reinterpret_cast<void**>(g_sampBase + kOff_CChat_R1);
-    if (!chat) return;
-    char buf[256];
-    va_list ap; va_start(ap, fmt);
-    _vsnprintf_s(buf, sizeof(buf), _TRUNCATE, fmt, ap);
-    va_end(ap);
-    reinterpret_cast<void(__thiscall*)(void*, DWORD, const char*)>(g_sampBase + kOff_AddMessage_R1)(chat, col, buf);
-}
-
-void __cdecl Cmd_NtRange(const char* params) {
-    if (!params || !*params) {
-        ChatMsg(0xFFA8A8A8, "Usage: /ntrange <5-100> (current: %.1f m)", g_fadeEnd);
-        return;
-    }
-    const float v = static_cast<float>(atof(params));
-    if (!std::isfinite(v) || v < 5.0f || v > 100.0f) {
-        ChatMsg(0xFFFF6666, "Range must be between 5 and 100 meters.");
-        return;
-    }
-    g_fadeEnd = v;
-    g_fadeStart = std::min(25.0f, v * 0.5f);
-    ChatMsg(0xFF7AE67A, "Nametag bar range set to %.1f m.", g_fadeEnd);
-}
-
-void RegisterNtRangeCmd(uintptr_t base) {
-    g_sampBase = base;
-    for (int i = 0; i < 100 && InterlockedCompareExchange(&g_running, 1, 1); ++i) {
-        void* input = *reinterpret_cast<void**>(base + kOff_CInput_R1);
-        if (input) {
-            reinterpret_cast<void(__thiscall*)(void*, const char*, void(__cdecl*)(const char*))>(base + kOff_AddCommand_R1)(
-                input, "ntrange", &Cmd_NtRange);
-            Log("chabar: registered /ntrange command");
-            return;
-        }
-        Sleep(100);
-    }
-}
-
 // Kept free of C++ objects so __try is allowed: RemoveCap reads samp.dll code bytes directly.
 bool SafeInstallRemoveCap(uintptr_t sampBase) {
     __try { rbcap::Install(sampBase, &LogLine); return true; }
@@ -813,10 +767,7 @@ DWORD WINAPI InitThread(LPVOID) {
     }
     
     // Waits up to 30 s for samp.dll to be unpacked, so it runs after the fixes above.
-    if (ep == kEP_R1) {
-        HookFontHeight(base);
-        RegisterNtRangeCmd(base);
-    }
+    if (ep == kEP_R1) HookFontHeight(base);
 
     while (InterlockedCompareExchange(&g_running, 1, 1) && !GetDevice()) Sleep(100);
     Sleep(1000);
