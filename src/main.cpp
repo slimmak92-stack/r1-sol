@@ -85,8 +85,8 @@ constexpr DWORD kHealthFill  = 0x2E8B2E; // green (health)
 constexpr DWORD kEmptyFill   = 0x102810; // dark green (lost health)
 constexpr DWORD kHealthCore  = 0x0A240A; // centre of a full health ring
 constexpr DWORD kEmptyCore   = 0x051005; // centre of an empty ring
-constexpr DWORD kArmourCore  = 0x2B592B; // centre of a full armour ring
-constexpr DWORD kArmourFill  = 0x7AE67A; // light green (armour)
+constexpr DWORD kArmourCore  = 0x4A4A4A; // dark grey centre of a full armour ring
+constexpr DWORD kArmourFill  = 0xB8B8B8; // grey (armour)
 constexpr DWORD kTrailFill   = 0xFFE9C8; // pale "just lost" trail
 constexpr DWORD kOutline     = 0x000000;
 
