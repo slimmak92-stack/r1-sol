@@ -15,7 +15,7 @@ cmake --build build --config Release
 ```
 
 ## Modules (src/)
-- `main.cpp` – 20-circle health/armour bar under the nametag, styled after the reference screenshot (drawn pixel-exact: a 4x4 sprite per circle sampled from the reference inside a 1 px black frame; pale-green armour laid over from the left, pale drain trail), typing bubble, nametag font set to /fontsize -3 (nametags only)
+- `main.cpp` – 20-circle health/armour bar under the nametag, styled after the reference screenshot (drawn pixel-exact: a 4x4 sprite per circle sampled from the reference inside a rounded 1 px black frame; pale-green armour laid over from the left, pale drain trail), typing bubble, nametag font set to /fontsize -3 (nametags only)
 - `EarlyPatches` – pool/cache enlargements, video-mode fix, load guards
 - `FpsFixes` – frame-rate dependent fixes (doors, swimming, siren/horn, etc.)
 - `SampDamageFix` – keeps EBX in samp's ComputeDamageResponse hook (R1)

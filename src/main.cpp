@@ -303,7 +303,7 @@ bool IsTypingAt(const Vec3& p, double now) {
 
 struct TLVertexT { float x, y, z, rhw; D3DCOLOR color; float u, v; };
 constexpr DWORD kFVFT = D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1;
-std::array<TLVertexT, (kSquares * 16 + 4) * 6> g_buf{};  // pixel quads (4x4 per circle + frame), 2 triangles each
+std::array<TLVertexT, (kSquares * 24 + 4) * 6> g_buf{};  // pixel quads (4x4 per circle + frame), 2 triangles each
 
 // 16x16 anti-aliased disc, drawn bilinear-filtered so the small circles come out round instead of square.
 constexpr int kDiscN = 16;
@@ -458,8 +458,21 @@ void PushBar(float cx0, float y, float hp, float hpShown, float ar, float arShow
     const float top = std::floor(y - 2.0f * p);
     const float fr = std::max(1.0f, std::floor(p + 0.5f));  // frame thickness
     const DWORD trailA = (alpha * 217u) / 255u;
-    // black frame around the whole bar
-    PushRect(startX - fr, top - fr, startX + step * kSquares + fr, top + 4.0f * p + fr, WithA((alpha * 200u) / 255u, kOutline));  // reference frame is slightly see-through
+    // rounded black frame, one 4 px bump per circle: the top/bottom rows are darker where circles meet and
+    // see-through over the middle of each circle, which is what makes the row read as separate round dots
+    static constexpr unsigned kEdgeA[4] = { 217u, 128u, 128u, 224u };   // alpha (0-255) of the frame row, per column of a circle
+    const float botY = top + 4.0f * p;
+    for (int i = 0; i < kSquares; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            const float x0 = std::floor(startX + step * i + j * p), x1 = std::floor(startX + step * i + (j + 1) * p);
+            const DWORD ea = (alpha * kEdgeA[j]) / 255u;
+            PushRect(x0, top - fr, x1, top, WithA(ea, kOutline));
+            PushRect(x0, botY, x1, botY + fr, WithA(ea, kOutline));
+        }
+    }
+    const DWORD sideA = (alpha * 210u) / 255u;   // rounded ends: no corner pixels
+    PushRect(startX - fr, top, startX, botY, WithA(sideA, kOutline));
+    PushRect(startX + step * kSquares, top, startX + step * kSquares + fr, botY, WithA(sideA, kOutline));
     for (int i = 0; i < kSquares; ++i) {
         for (int j = 0; j < 4; ++j) {
             const float colFrac = (j + 0.5f) / 4.0f;
