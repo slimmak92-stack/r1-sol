@@ -103,7 +103,7 @@ constexpr bool kHideHealthbarsOnDialog = false;
 // nametag font (SA-MP R1). Same as /fontsize but ONLY for the nametag font, chat stays normal.
 // /fontsize -3 = 6 px smaller (SA-MP does fontsize*2). Do NOT also type /fontsize -3.
 constexpr bool kShrinkNametagFont = true;
-constexpr int  kNametagFontShrink = 2;   // was 6; bigger name text so the bar is narrower than the name
+constexpr int  kNametagFontShrink = 6;   // /fontsize -3 (6 px smaller), nametag only
 
 // typing bubble (TypingBubble.h bitmap drawn above a player's nametag)
 constexpr float kBubbleScale    = 1.0f;  // bitmap size multiplier (1.0 = drawn 1:1, 15px, like samp's hourglass glyph)
