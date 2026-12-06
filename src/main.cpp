@@ -76,8 +76,8 @@ constexpr float kBaseY      = 23.0f;  // bar offset below nametag point (px)
 
 constexpr float kFadeStart  = 25.0f;  // fully visible up to here (meters)
 constexpr float kFadeEnd    = 50.0f;  // invisible from here (meters)
-constexpr float kScaleNear  = 0.70f;  // size at close range
-constexpr float kScaleFar   = 0.55f;  // size at kFadeEnd
+constexpr float kScaleNear  = 0.95f;  // size at close range
+constexpr float kScaleFar   = 0.80f;  // size at kFadeEnd
 constexpr float kScaleFrom  = 10.0f;  // meters where shrinking begins
 
 // colors (RGB)
