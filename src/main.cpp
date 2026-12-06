@@ -61,8 +61,9 @@ constexpr uint8_t kBubbleAlpha[kBubbleW * kBubbleH] = {
 
 // ================= CONFIG (tune here) =================
 constexpr float kDotOuter   = 5.0f;   // black outline circle diameter (px)
-constexpr float kDotInner   = 4.0f;   // coloured ring diameter (px)
+constexpr float kDotInner   = 4.2f;   // coloured ring diameter (px)
 constexpr float kDotCore    = 1.6f;   // dark centre of each circle (px)
+constexpr float kCoreShift  = 0.4f;   // px the dark centre sits toward the right, so each circle reads as a small "c"
 constexpr float kStep       = 4.0f;   // distance between circle centres (px): 20 x 4 = an 80 px bar
 constexpr float kBaseY      = 25.0f;  // bar offset below nametag point (px), leaves a gap under the name; fine-tune with chabar.ini [bar] OffsetY
 
@@ -294,7 +295,7 @@ bool IsTypingAt(const Vec3& p, double now) {
 
 struct TLVertexT { float x, y, z, rhw; D3DCOLOR color; float u, v; };
 constexpr DWORD kFVFT = D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1;
-std::array<TLVertexT, kSquares * 8 * 6> g_buf{};   // 8 layers per circle, 2 triangles each
+std::array<TLVertexT, kSquares * 9 * 6> g_buf{};   // 9 layers per circle, 2 triangles each
 
 // 16x16 anti-aliased disc, drawn bilinear-filtered so the small circles come out round instead of square.
 constexpr int kDiscN = 16;
@@ -416,6 +417,8 @@ void PushBar(float cx0, float y, float hp, float hpShown, float ar, float arShow
     const float startX = std::floor(cx0 - step * kSquares * 0.5f + step * 0.5f);
     const float cy = std::floor(y);
     const DWORD trailA = (alpha * 217u) / 255u;
+    // pass 1: one continuous black outline behind the whole bar, so the circles sit packed in a chain like the reference
+    for (int i = 0; i < kSquares; ++i) PushCircle(startX + std::floor(step * i), cy, outer, WithA(alpha, kOutline), 1e9f);
     for (int i = 0; i < kSquares; ++i) {
         const float cx = startX + std::floor(step * i);
         const float left = cx - inner * 0.5f;
@@ -423,7 +426,6 @@ void PushBar(float cx0, float y, float hp, float hpShown, float ar, float arShow
             const float f = Clamp01(amount / kPerDot - i);
             if (f > 0.0f) PushCircle(cx, cy, inner, WithA(a, rgb), left + inner * f);
         };
-        PushCircle(cx, cy, outer, WithA(alpha, kOutline), 1e9f);
         PushCircle(cx, cy, inner, WithA(alpha, kEmptyFill), 1e9f);
         if (hpShown > hp + 0.01f) layer(hpShown, trailA, kTrailFill);
         layer(hp, alpha, kHealthFill);
@@ -432,7 +434,7 @@ void PushBar(float cx0, float y, float hp, float hpShown, float ar, float arShow
         // dark hollow: the small "c" look from the reference (colour follows what fills this segment)
         const bool hasAr = Clamp01(ar / kPerDot - i) >= 0.5f;
         const bool hasHp = Clamp01(hp / kPerDot - i) >= 0.5f;
-        PushCircle(cx, cy, core, WithA(alpha, hasAr ? kArmourCore : (hasHp ? kHealthCore : kEmptyCore)), 1e9f);
+        PushCircle(cx + kCoreShift * s, cy, core, WithA(alpha, hasAr ? kArmourCore : (hasHp ? kHealthCore : kEmptyCore)), 1e9f);
     }
 }
 
