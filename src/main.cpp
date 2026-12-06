@@ -73,12 +73,12 @@ constexpr float kScaleFar   = 0.60f;  // size at kFadeEnd
 constexpr float kScaleFrom  = 10.0f;  // meters where shrinking begins
 
 // colors (RGB): green health, white armour laid over it from the left
-constexpr DWORD kHealthFill  = 0x2FB52F; // green
+constexpr DWORD kHealthFill  = 0x2E9E32; // plain green (health)
 constexpr DWORD kEmptyFill   = 0x0F3D0F; // dark green (lost health)
 constexpr DWORD kHealthCore  = 0x0B5A0B; // centre of a full health circle
 constexpr DWORD kEmptyCore   = 0x041404; // centre of an empty circle
-constexpr DWORD kArmourCore  = 0x8C8C8C; // centre of a full armour circle
-constexpr DWORD kArmourFill  = 0xEDEDED; // white (armour)
+constexpr DWORD kArmourCore  = 0x5E9F5E; // centre of a full armour circle
+constexpr DWORD kArmourFill  = 0xB0E6B0; // light green (armour)
 constexpr DWORD kTrailFill   = 0xFFE9C8; // pale "just lost" trail
 constexpr DWORD kOutline     = 0x000000;
 
