@@ -60,10 +60,12 @@ constexpr uint8_t kBubbleAlpha[kBubbleW * kBubbleH] = {
 
 
 // ================= CONFIG (tune here) =================
-constexpr float kDotOuter   = 5.0f;   // black outline circle diameter (px)
-constexpr float kDotInner   = 4.2f;   // coloured ring diameter (px)
-constexpr float kDotCore    = 1.6f;   // dark centre of each circle (px)
-constexpr float kCoreShift  = 0.4f;   // px the dark centre sits toward the right, so each circle reads as a small "c"
+constexpr float kDotOuter   = 6.0f;   // black frame circle diameter (px): 6 px tall, joins into one continuous frame (matches the reference)
+constexpr float kDotInner   = 4.2f;   // coloured body of each circle (px)
+constexpr float kDotHi      = 3.0f;   // bright highlight disc inside each circle (px)
+constexpr float kHiShift    = 0.5f;   // px the highlight sits to the RIGHT of centre
+constexpr float kDotCore    = 1.5f;   // near-black centre of each circle (px)
+constexpr float kCoreShift  = -0.6f;  // px the dark centre sits to the LEFT of centre (reference: dark pixel, then bright pixel)
 constexpr float kStep       = 4.0f;   // distance between circle centres (px): 20 x 4 = an 80 px bar
 constexpr float kBaseY      = 25.0f;  // bar offset below nametag point (px), leaves a gap under the name; fine-tune with chabar.ini [bar] OffsetY
 
@@ -74,14 +76,18 @@ constexpr float kScaleFar   = 0.60f;  // size at kFadeEnd
 constexpr float kScaleFrom  = 10.0f;  // meters where shrinking begins
 
 // colors (RGB): green health, white armour laid over it from the left
-constexpr DWORD kHealthFill  = 0x2E9E32; // plain green (health)
-constexpr DWORD kEmptyFill   = 0x0F3D0F; // dark green (lost health)
-constexpr DWORD kHealthCore  = 0x0B5A0B; // centre of a full health circle
-constexpr DWORD kEmptyCore   = 0x041404; // centre of an empty circle
-constexpr DWORD kArmourCore  = 0x5E9F5E; // centre of a full armour circle
-constexpr DWORD kArmourFill  = 0xB0E6B0; // light green (armour)
+// each circle = body (mid) + highlight (hi) + dark centre (lo); colours sampled from the reference screenshot
+constexpr DWORD kHealthMid   = 0x3A5F25; // body of a full health circle
+constexpr DWORD kHealthHi    = 0x6F9455; // highlight of a full health circle
+constexpr DWORD kHealthLo    = 0x021A02; // dark centre of a full health circle
+constexpr DWORD kEmptyMid    = 0x1B2A14; // lost health
+constexpr DWORD kEmptyHi     = 0x2C3C21;
+constexpr DWORD kEmptyLo     = 0x000A00;
+constexpr DWORD kArmourMid   = 0x78B078; // armour laid over the health from the left
+constexpr DWORD kArmourHi    = 0xB0E6B0;
+constexpr DWORD kArmourLo    = 0x2B4F2B;
 constexpr DWORD kTrailFill   = 0xFFE9C8; // pale "just lost" trail
-constexpr DWORD kOutline     = 0x000000;
+constexpr DWORD kOutline     = 0x0C0900; // near-black frame, as in the reference
 
 // drain animation
 constexpr float kTrailHold   = 0.35f; // seconds the trail stays before draining
@@ -295,7 +301,7 @@ bool IsTypingAt(const Vec3& p, double now) {
 
 struct TLVertexT { float x, y, z, rhw; D3DCOLOR color; float u, v; };
 constexpr DWORD kFVFT = D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1;
-std::array<TLVertexT, kSquares * 9 * 6> g_buf{};   // 9 layers per circle, 2 triangles each
+std::array<TLVertexT, kSquares * 13 * 6> g_buf{};  // up to 13 discs per circle, 2 triangles each
 
 // 16x16 anti-aliased disc, drawn bilinear-filtered so the small circles come out round instead of square.
 constexpr int kDiscN = 16;
@@ -413,28 +419,33 @@ inline float Clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 inline DWORD WithA(DWORD a, DWORD rgb) { return (a << 24) | rgb; }
 
 void PushBar(float cx0, float y, float hp, float hpShown, float ar, float arShown, DWORD alpha, float s) {
-    const float step = kStep * s, outer = kDotOuter * s, inner = kDotInner * s, core = kDotCore * s;
+    const float step = kStep * s, outer = kDotOuter * s, inner = kDotInner * s, core = kDotCore * s, hi = kDotHi * s;
     const float startX = std::floor(cx0 - step * kSquares * 0.5f + step * 0.5f);
     const float cy = std::floor(y);
     const DWORD trailA = (alpha * 217u) / 255u;
-    // pass 1: one continuous black outline behind the whole bar, so the circles sit packed in a chain like the reference
+    // pass 1: one continuous black frame behind the whole bar (circles at a 4 px pitch overlap into a chain)
     for (int i = 0; i < kSquares; ++i) PushCircle(startX + std::floor(step * i), cy, outer, WithA(alpha, kOutline), 1e9f);
     for (int i = 0; i < kSquares; ++i) {
         const float cx = startX + std::floor(step * i);
         const float left = cx - inner * 0.5f;
-        auto layer = [&](float amount, DWORD a, DWORD rgb) {
+        // body + highlight (right of centre) + dark centre (left of centre), all cut at the same fill edge
+        auto tone = [&](float amount, DWORD a, DWORD mid, DWORD hiC, DWORD lo) {
             const float f = Clamp01(amount / kPerDot - i);
-            if (f > 0.0f) PushCircle(cx, cy, inner, WithA(a, rgb), left + inner * f);
+            if (f <= 0.0f) return;
+            const float clip = left + inner * f;
+            PushCircle(cx, cy, inner, WithA(a, mid), clip);
+            PushCircle(cx + kHiShift * s, cy, hi, WithA(a, hiC), clip);
+            PushCircle(cx + kCoreShift * s, cy, core, WithA(a, lo), clip);
         };
-        PushCircle(cx, cy, inner, WithA(alpha, kEmptyFill), 1e9f);
-        if (hpShown > hp + 0.01f) layer(hpShown, trailA, kTrailFill);
-        layer(hp, alpha, kHealthFill);
-        if (arShown > ar + 0.01f) layer(arShown, trailA, kTrailFill);
-        layer(ar, alpha, kArmourFill);
-        // dark hollow: the small "c" look from the reference (colour follows what fills this segment)
-        const bool hasAr = Clamp01(ar / kPerDot - i) >= 0.5f;
-        const bool hasHp = Clamp01(hp / kPerDot - i) >= 0.5f;
-        PushCircle(cx + kCoreShift * s, cy, core, WithA(alpha, hasAr ? kArmourCore : (hasHp ? kHealthCore : kEmptyCore)), 1e9f);
+        auto trail = [&](float amount) {
+            const float f = Clamp01(amount / kPerDot - i);
+            if (f > 0.0f) PushCircle(cx, cy, inner, WithA(trailA, kTrailFill), left + inner * f);
+        };
+        tone(1e9f, alpha, kEmptyMid, kEmptyHi, kEmptyLo);
+        if (hpShown > hp + 0.01f) trail(hpShown);
+        tone(hp, alpha, kHealthMid, kHealthHi, kHealthLo);
+        if (arShown > ar + 0.01f) trail(arShown);
+        tone(ar, alpha, kArmourMid, kArmourHi, kArmourLo);
     }
 }
 
