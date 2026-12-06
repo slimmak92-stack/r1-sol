@@ -60,10 +60,10 @@ constexpr uint8_t kBubbleAlpha[kBubbleW * kBubbleH] = {
 
 
 // ================= CONFIG (tune here) =================
-constexpr float kDotOuter   = 4.0f;   // black outline circle diameter (px)
-constexpr float kDotInner   = 3.0f;   // coloured circle diameter (px)
-constexpr float kDotCore    = 1.3f;   // dark hollow of each segment, shifted right (kCoreShift) so it reads as a small "c"
-constexpr float kStep       = 3.4f;   // distance between segment centres (px): 20 x 3.4 = a 68 px bar, a little narrower than the name
+constexpr float kDotOuter   = 4.6f;   // black outline circle diameter (px)
+constexpr float kDotInner   = 3.6f;   // coloured circle diameter (px)
+constexpr float kDotCore    = 1.5f;   // dark centre of each circle (px)
+constexpr float kStep       = 4.0f;   // distance between circle centres (px): 20 x 4 = an 80 px bar
 constexpr float kBaseY      = 25.0f;  // bar offset below nametag point (px): leaves a small gap under the name; fine-tune with chabar.ini [bar] OffsetY
 
 constexpr float kFadeStart  = 25.0f;  // fully visible up to here (meters)
@@ -73,13 +73,13 @@ constexpr float kScaleFar   = 0.60f;  // size at kFadeEnd
 constexpr float kScaleFrom  = 10.0f;  // meters where shrinking begins
 
 // colors (RGB): green health, white armour laid over it from the left
-constexpr float kCoreShift  = 0.5f;   // px the hollow moves toward the right edge of the segment
-constexpr DWORD kHealthFill  = 0x2A8F2E; // muted green, as in the reference (not neon)
-constexpr DWORD kEmptyFill   = 0x0C2A0E; // dark green (lost health)
-constexpr DWORD kHealthCore  = 0x0F4A13; // hollow of a full health segment
-constexpr DWORD kEmptyCore   = 0x041006; // hollow of an empty segment
-constexpr DWORD kArmourCore  = 0x7E858C; // hollow of a full armour segment
-constexpr DWORD kArmourFill  = 0xE6EAEE; // slightly cool grey-white (armour)
+constexpr float kCoreShift  = 0.0f;   // px the dark centre moves right (0 = centred)
+constexpr DWORD kHealthFill  = 0x58B358; // light green (from the reference nametags)
+constexpr DWORD kEmptyFill   = 0x1A3F1A; // dark green (lost health)
+constexpr DWORD kHealthCore  = 0x2E7A2E; // centre of a full health circle
+constexpr DWORD kEmptyCore   = 0x0A1C0A; // centre of an empty circle
+constexpr DWORD kArmourCore  = 0x9CA29C; // centre of a full armour circle
+constexpr DWORD kArmourFill  = 0xF0F2EE; // light white (armour)
 constexpr DWORD kTrailFill   = 0xFFE9C8; // pale "just lost" trail
 constexpr DWORD kOutline     = 0x000000;
 
