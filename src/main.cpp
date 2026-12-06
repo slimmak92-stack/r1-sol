@@ -689,16 +689,17 @@ constexpr DWORD kOff_CChat_R1      = 0x2ACA10;
 constexpr DWORD kOff_AddMessage_R1 = 0x67BE0;
 constexpr DWORD kOff_CInput_R1     = 0x2ACA14;
 constexpr DWORD kOff_AddCommand_R1 = 0x69000;
+uintptr_t g_sampBase = 0;
 
 void ChatMsg(DWORD col, const char* fmt, ...) {
-    if (!g_samp) return;
-    void* chat = *reinterpret_cast<void**>(g_samp + kOff_CChat_R1);
+    if (!g_sampBase) return;
+    void* chat = *reinterpret_cast<void**>(g_sampBase + kOff_CChat_R1);
     if (!chat) return;
     char buf[256];
     va_list ap; va_start(ap, fmt);
     _vsnprintf_s(buf, sizeof(buf), _TRUNCATE, fmt, ap);
     va_end(ap);
-    reinterpret_cast<void(__thiscall*)(void*, DWORD, const char*)>(g_samp + kOff_AddMessage_R1)(chat, col, buf);
+    reinterpret_cast<void(__thiscall*)(void*, DWORD, const char*)>(g_sampBase + kOff_AddMessage_R1)(chat, col, buf);
 }
 
 void __cdecl Cmd_NtRange(const char* params) {
@@ -717,6 +718,7 @@ void __cdecl Cmd_NtRange(const char* params) {
 }
 
 void RegisterNtRangeCmd(uintptr_t base) {
+    g_sampBase = base;
     for (int i = 0; i < 100 && InterlockedCompareExchange(&g_running, 1, 1); ++i) {
         void* input = *reinterpret_cast<void**>(base + kOff_CInput_R1);
         if (input) {
