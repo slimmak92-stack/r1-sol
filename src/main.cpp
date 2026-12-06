@@ -71,8 +71,8 @@ constexpr float kBaseY      = 25.0f;  // bar offset below nametag point (px), le
 
 constexpr float kFadeStart  = 25.0f;  // fully visible up to here (meters)
 constexpr float kFadeEnd    = 50.0f;  // invisible from here (meters)
-constexpr float kScaleNear  = 1.00f;  // size at close range
-constexpr float kScaleFar   = 0.60f;  // size at kFadeEnd
+constexpr float kScaleNear  = 1.25f;  // size at close range
+constexpr float kScaleFar   = 0.85f;  // size at kFadeEnd
 constexpr float kScaleFrom  = 10.0f;  // meters where shrinking begins
 
 // colors (RGB): green health, white armour laid over it from the left
