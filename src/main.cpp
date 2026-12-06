@@ -301,7 +301,7 @@ bool IsTypingAt(const Vec3& p, double now) {
 
 struct TLVertexT { float x, y, z, rhw; D3DCOLOR color; float u, v; };
 constexpr DWORD kFVFT = D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1;
-std::array<TLVertexT, kSquares * 13 * 6> g_buf{};  // up to 13 discs per circle, 2 triangles each
+std::array<TLVertexT, (kSquares * 16 + 4) * 6> g_buf{};  // pixel quads (4x4 per circle + frame), 2 triangles each
 
 // 16x16 anti-aliased disc, drawn bilinear-filtered so the small circles come out round instead of square.
 constexpr int kDiscN = 16;
@@ -418,34 +418,62 @@ void PushCircle(float cx, float cy, float diameter, D3DCOLOR c, float clipX) {
 inline float Clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 inline DWORD WithA(DWORD a, DWORD rgb) { return (a << 24) | rgb; }
 
+// One solid rectangle. Uses the centre texel of the disc texture (fully opaque white), so it shares the disc draw call.
+void PushRect(float x0, float y0, float x1, float y1, D3DCOLOR c) {
+    if (g_n + 6 > g_buf.size()) return;
+    const float o = -0.5f;
+    const TLVertexT q[4] = { {x0 + o, y0 + o, 0, 1, c, 0.5f, 0.5f}, {x1 + o, y0 + o, 0, 1, c, 0.5f, 0.5f},
+                             {x0 + o, y1 + o, 0, 1, c, 0.5f, 0.5f}, {x1 + o, y1 + o, 0, 1, c, 0.5f, 0.5f} };
+    g_buf[g_n++] = q[0]; g_buf[g_n++] = q[1]; g_buf[g_n++] = q[2];
+    g_buf[g_n++] = q[2]; g_buf[g_n++] = q[1]; g_buf[g_n++] = q[3];
+}
+
+// 4x4 pixel sprite of one circle, read off the reference screenshot (health colours). Row 0 = top.
+// Per circle: dark centre column, bright column, two body columns; top/bottom rows are lighter (round rim).
+constexpr DWORD kSprite[4][4] = {
+    { 0x25420A, 0x49682F, 0x7A995F, 0x77955C },
+    { 0x001F00, 0x638F53, 0x335F23, 0x335F23 },
+    { 0x001D00, 0x669155, 0x315D20, 0x386427 },
+    { 0x234006, 0x4D682F, 0x7D985F, 0x7E9A62 },
+};
+
+inline DWORD Scale(DWORD rgb, float k) {
+    const int r = std::min(255, int(((rgb >> 16) & 255) * k)), g = std::min(255, int(((rgb >> 8) & 255) * k)), b = std::min(255, int((rgb & 255) * k));
+    return (DWORD(r) << 16) | (DWORD(g) << 8) | DWORD(b);
+}
+// armour: same sprite, recoloured pale green by brightness
+inline DWORD Armour(DWORD rgb) {
+    const float L = (((rgb >> 16) & 255) + ((rgb >> 8) & 255) + (rgb & 255)) / 3.0f;
+    const int r = std::min(255, int(L * 0.75f + 60)), g = std::min(255, int(L * 0.75f + 95)), b = std::min(255, int(L * 0.75f + 60));
+    return (DWORD(r) << 16) | (DWORD(g) << 8) | DWORD(b);
+}
+
 void PushBar(float cx0, float y, float hp, float hpShown, float ar, float arShown, DWORD alpha, float s) {
-    const float step = kStep * s, outer = kDotOuter * s, inner = kDotInner * s, core = kDotCore * s, hi = kDotHi * s;
-    const float startX = std::floor(cx0 - step * kSquares * 0.5f + step * 0.5f);
-    const float cy = std::floor(y);
+    const float p = s;                                   // one sprite pixel on screen
+    const float step = 4.0f * p;
+    const float startX = std::floor(cx0 - step * kSquares * 0.5f);
+    const float top = std::floor(y - 2.0f * p);
+    const float fr = std::max(1.0f, std::floor(p + 0.5f));  // frame thickness
     const DWORD trailA = (alpha * 217u) / 255u;
-    // pass 1: one continuous black frame behind the whole bar (circles at a 4 px pitch overlap into a chain)
-    for (int i = 0; i < kSquares; ++i) PushCircle(startX + std::floor(step * i), cy, outer, WithA(alpha, kOutline), 1e9f);
+    // black frame around the whole bar
+    PushRect(startX - fr, top - fr, startX + step * kSquares + fr, top + 4.0f * p + fr, WithA(alpha, kOutline));
     for (int i = 0; i < kSquares; ++i) {
-        const float cx = startX + std::floor(step * i);
-        const float left = cx - inner * 0.5f;
-        // body + highlight (right of centre) + dark centre (left of centre), all cut at the same fill edge
-        auto tone = [&](float amount, DWORD a, DWORD mid, DWORD hiC, DWORD lo) {
-            const float f = Clamp01(amount / kPerDot - i);
-            if (f <= 0.0f) return;
-            const float clip = left + inner * f;
-            PushCircle(cx, cy, inner, WithA(a, mid), clip);
-            PushCircle(cx + kHiShift * s, cy, hi, WithA(a, hiC), clip);
-            PushCircle(cx + kCoreShift * s, cy, core, WithA(a, lo), clip);
-        };
-        auto trail = [&](float amount) {
-            const float f = Clamp01(amount / kPerDot - i);
-            if (f > 0.0f) PushCircle(cx, cy, inner, WithA(trailA, kTrailFill), left + inner * f);
-        };
-        tone(1e9f, alpha, kEmptyMid, kEmptyHi, kEmptyLo);
-        if (hpShown > hp + 0.01f) trail(hpShown);
-        tone(hp, alpha, kHealthMid, kHealthHi, kHealthLo);
-        if (arShown > ar + 0.01f) trail(arShown);
-        tone(ar, alpha, kArmourMid, kArmourHi, kArmourLo);
+        for (int j = 0; j < 4; ++j) {
+            const float colFrac = (j + 0.5f) / 4.0f;
+            auto covers = [&](float amount) { return amount / kPerDot - i >= colFrac; };
+            const bool hasAr = covers(ar), hasHp = covers(hp);
+            const bool trailAr = !hasAr && covers(arShown), trailHp = !hasHp && !hasAr && covers(hpShown);
+            const float x0 = std::floor(startX + step * i + j * p), x1 = std::floor(startX + step * i + (j + 1) * p);
+            for (int r = 0; r < 4; ++r) {
+                const DWORD base = kSprite[r][j];
+                DWORD col; DWORD a = alpha;
+                if (hasAr)        col = Armour(base);
+                else if (trailAr || trailHp) { col = kTrailFill; a = trailA; }
+                else if (hasHp)   col = base;
+                else              col = Scale(base, 0.30f);
+                PushRect(x0, std::floor(top + r * p), x1, std::floor(top + (r + 1) * p), WithA(a, col));
+            }
+        }
     }
 }
 
