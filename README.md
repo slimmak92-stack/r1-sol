@@ -15,7 +15,7 @@ cmake --build build --config Release
 ```
 
 ## Modules (src/)
-- `main.cpp` – 20-circle health/armour bar under the nametag, styled after the reference screenshot (drawn pixel-exact: a 4x4 sprite per circle sampled from the reference inside a rounded 1 px black frame; pale-green armour laid over from the left, pale drain trail), typing bubble, nametag font set to /fontsize -3 (nametags only)
+- `main.cpp` – ring-style (bullseye) health/armour bar, drain trail, typing bubble, nametag font shrink
 - `EarlyPatches` – pool/cache enlargements, video-mode fix, load guards
 - `FpsFixes` – frame-rate dependent fixes (doors, swimming, siren/horn, etc.)
 - `SampDamageFix` – keeps EBX in samp's ComputeDamageResponse hook (R1)
@@ -28,14 +28,19 @@ cmake --build build --config Release
 - `CodsmpGuard` – finds other ASIs' unhook-call-rehook `CreateFileA` hooks (the codsmp pattern) and routes them through one gate so two threads cannot corrupt each other's patch
 - `Watchdog` – logs a stack snapshot to `chabar.log` when the game loop stops for 10 s while the game is in front and in-game. Its heartbeat is the EndScene hook
 - `ChatLogs` – copies `SAMP\chatlog.txt` to `SAMP\sols-chatlogs\chatlog_<start time>.txt` every 2 s, one file per game session (off by default)
-- `ClientFixes` – guards against three stock crashes (a road sign that cannot be built, a ped with no animation in `PlayFootSteps`, samp's vehicle model count on private model slots), stops map occluders hiding peds (`PedOcclusion`), and optionally hides samp's spawn selection buttons (`HideClassButtons`, off by default). Three more guards from the newer SOLS.asi: samp's model-file reader on a downloaded file cut short, samp's object text after a failed D3D Reset, and the dynamic vertex buffer list after a failed create or Reset. Each is signature-checked and logs `clientfixes:` lines
+- `ClientFixes` – guards against three stock crashes (a road sign that cannot be built, a ped with no animation in `PlayFootSteps`, samp's vehicle model count on private model slots), stops map occluders hiding peds (`PedOcclusion`), and optionally hides samp's spawn selection buttons (`HideClassButtons`, off by default). Four more guards from the newer SOLS.asi: a fading model with more than 152 materials (needs three layout values in `[clientfixes]`, see below), samp's model-file reader on a downloaded file cut short, samp's object text after a failed D3D Reset, and the dynamic vertex buffer list after a failed create or Reset. Each is signature-checked and logs `clientfixes:` lines
 - `AlphaFix` – draws alpha-cutout geometry in two passes (solid, then soft edge) to remove sky fringes on trees and fences
+- `LeanBoost` – no speed from leaning forward on a motorbike (gameplay change, off by default)
 - `LightPools` also: lamp lights with oversized custom pools are toned down to stock brightness, and optional car headlight pools on large static objects (`[lightpools] CarHeadlights=1`)
 - `EarlyPatches` also: the close-request logger now hooks further into the window procedure so it coexists with overlays that hook its entry
 - typing bubble bitmap is embedded in `main.cpp`
 - `StockGuards` – crash guards for stock-game faults, ported from SOLS.asi: all 128 scripted-task records busy, a ped model with a data-less collision model, a ped hit-collision model with missing spheres, an effect emitter without a texture, a ped with no animation nodes. Each is signature-checked (GTA SA 1.0 US) and switchable under `[stockguards]`
 - `AddonFix` – samp.dll 0.3.DL R1 only: corrects the return address another mod's hook of samp's empty-car check stores (a crash when someone leaves a car near you). Watched from the monitor thread until the check is hooked
-- `GameSites.h` – shared address helpers
+- `GameTweaks` – gameplay changes from SOLS.asi, all off by default: `NoCityDrag`, `SwimCap` (`SwimCapStep` is uncalibrated), `CameraBigObjects`
+- `Backstab` (no knife stealth kill for you), `DriverFire` (the driver's own drive-by shots are blocked), `Unbreakable` (listed model ids can't break; `[unbreakable] Models=`): off by default
+- `EmptyGun` – keeps your empty guns selectable. Needs the CPed/CWeapon layout of your build in `[emptygun]` (no defaults, see below); stays off until every value is set
+- `Space` – ray-traced acoustic estimator ported from SOLS.asi `acoustics/Space.cpp` (off by default, `[modules] Space=1`). It traces the game's collision from the listener to each sound source and produces occlusion gains (3 bands), echo taps, around-the-corner routes and a room reverb estimate. It plays NO sound: it is the analysis half only. A mixer of yours must call `acoustics::SpaceRun` from the game thread and read `SpaceDirect` / `SpaceTaps` / `SpaceRoutes` / `SpaceRoom`. Needs three game values in `[space]`, see below
+- `GameSites.h` / `IniParse.h` – shared address helpers and pure ini parsers (`tools/iniparse_selftest.cpp` checks the parsers natively)
 - `spike_abi.h` / `gta_min.h` – `SafeRead` / `SafeCopy` helpers and the few GTA SA 1.0 US structs used
 
 No plugin-sdk needed. MinHook and SafetyHook are fetched by CMake.
@@ -46,6 +51,7 @@ Exported `Chabar_MarkTyping(x, y, z)` (`__stdcall`, plain name): call about ever
 ## chabar.ini (next to chabar.asi, optional)
 ```ini
 [modules]
+Space=0
 EarlyPatches=1
 FpsFixes=1
 SampDamageFix=1
@@ -60,15 +66,24 @@ Watchdog=1
 ChatLogs=0
 ClientFixes=1
 AlphaFix=1
+LeanBoost=0
 StockGuards=1
 AddonFix=1
+GameTweaks=0
+Backstab=0
+DriverFire=0
+Unbreakable=0
+EmptyGun=0
 [clientfixes]
 PedOcclusion=1
 HideClassButtons=0
+; no defaults on purpose (not in the SOLS or chabar sources): offset of RpGeometry::flags, offset of the alpha byte inside RpMaterial,
+; bit number of rpGEOMETRYMODULATEMATERIALCOLOR. The >152-material fade guard stays uninstalled until all three are set. Decimal or 0x hex.
+AlphaGeoFlagsAt=
+AlphaMatAlphaAt=
+AlphaModulateBit=
 [lightpools]
 CarHeadlights=0
-[bar]
-ShowArmour=0
 [labels]
 HideTyping=0
 [dirt]
@@ -89,6 +104,36 @@ PedCollision=1
 HitColModels=1
 FxTexture=1
 AnimNodes=1
+[gametweaks]
+NoCityDrag=0
+SwimCap=0
+SwimCapStep=0.15
+CameraBigObjects=0
+[unbreakable]
+Models=
+[emptygun]
+; no defaults on purpose: copy these from plugin-sdk (CPed.h, CWeapon.h, eWeaponType, eWeaponState) or confirm them in ReClass.
+; decimal or 0x hex. PedActiveSlotSize is 1 or 4 (bytes).
+PedWeapons=
+WeaponStride=
+PedActiveSlot=
+PedActiveSlotSize=
+WeaponType=
+WeaponState=
+WeaponAmmoClip=
+WeaponAmmoTotal=
+TypeUnarmed=
+StateReady=
+StateOutOfAmmo=
+[space]
+; no defaults on purpose (not in the SOLS or chabar sources). Space stays off until all three are set.
+; IgnoreEntityVA = runtime address of CWorld::pIgnoreEntity (a CEntity*) in gta_sa.exe 1.0 US; ColPointNormalAt / ColPointSurfaceBAt =
+; offsets inside CColPoint (0x2C bytes; the hit point is the first 12) of the normal (3 floats) and of m_nSurfaceTypeB (1 byte).
+IgnoreEntityVA=
+ColPointNormalAt=
+ColPointSurfaceBAt=
+; optional: first bytes (hex, up to 16) of CWorld::ProcessLineOfSight at 0x56BA00 on your exe, to verify the address
+LosHead=
 [screenfx]
 CRT=1
 CRTStrength=100

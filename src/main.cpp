@@ -1,4 +1,4 @@
-// chabar.asi - segmented health/armour bar under player nametags
+// chabar.asi - circle health/armour bar over player heads
 // GTA SA 1.0 US + SA-MP 0.3.7-R1 / 0.3.7-R3-1
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -30,9 +30,17 @@
 #include "ChatLogs.h"
 #include "Watchdog.h"
 #include "CodsmpGuard.h"
+#include "LeanBoost.h"
 #include "ClientFixes.h"
+#include "Space.h"
 #include "StockGuards.h"
+#include "GameTweaks.h"
+#include "Backstab.h"
+#include "DriverFire.h"
+#include "Unbreakable.h"
+#include "EmptyGun.h"
 #include "AddonFix.h"
+#include "IniParse.h"
 #include "AlphaFix.h"
 #include "spike_abi.h"
 
@@ -60,32 +68,25 @@ constexpr uint8_t kBubbleAlpha[kBubbleW * kBubbleH] = {
 
 
 // ================= CONFIG (tune here) =================
-constexpr float kDotOuter   = 6.0f;   // black frame circle diameter (px): 6 px tall, joins into one continuous frame (matches the reference)
-constexpr float kDotInner   = 4.2f;   // coloured body of each circle (px)
-constexpr float kDotHi      = 3.0f;   // bright highlight disc inside each circle (px)
-constexpr float kHiShift    = 0.5f;   // px the highlight sits to the RIGHT of centre
-constexpr float kDotCore    = 1.5f;   // near-black centre of each circle (px)
-constexpr float kCoreShift  = -0.6f;  // px the dark centre sits to the LEFT of centre (reference: dark pixel, then bright pixel)
-constexpr float kStep       = 4.0f;   // distance between circle centres (px): 20 x 4 = an 80 px bar
-constexpr float kBaseY      = 25.0f;  // bar offset below nametag point (px), leaves a gap under the name; fine-tune with chabar.ini [bar] OffsetY
+constexpr float kDotOuter   = 7.0f;   // black outline circle diameter (px)
+constexpr float kDotInner   = 5.4f;   // colored ring diameter (px)
+constexpr float kDotCore    = 2.4f;   // dark centre of each ring (px) - the "bullseye" look
+constexpr float kStep       = 7.0f;   // distance between circle centers (px)
+constexpr float kBaseY      = 23.0f;  // bar offset below nametag point (px)
 
 constexpr float kFadeStart  = 25.0f;  // fully visible up to here (meters)
 constexpr float kFadeEnd    = 50.0f;  // invisible from here (meters)
-constexpr float kScaleNear  = 0.75f;  // size at close range
-constexpr float kScaleFar   = 0.55f;  // size at kFadeEnd
+constexpr float kScaleNear  = 1.00f;  // size at close range
+constexpr float kScaleFar   = 0.60f;  // size at kFadeEnd
 constexpr float kScaleFrom  = 10.0f;  // meters where shrinking begins
 
-// colors (RGB): green health, white armour laid over it from the left
-// each circle = body (mid) + highlight (hi) + dark centre (lo); colours sampled from the reference screenshot
-constexpr DWORD kHealthMid   = 0x3A5F25; // body of a full health circle
-constexpr DWORD kHealthHi    = 0x6F9455; // highlight of a full health circle
-constexpr DWORD kHealthLo    = 0x021A02; // dark centre of a full health circle
-constexpr DWORD kEmptyMid    = 0x1B2A14; // lost health
-constexpr DWORD kEmptyHi     = 0x2C3C21;
-constexpr DWORD kEmptyLo     = 0x000A00;
-constexpr DWORD kArmourMid   = 0x78B078; // armour laid over the health from the left
-constexpr DWORD kArmourHi    = 0xB0E6B0;
-constexpr DWORD kArmourLo    = 0x2B4F2B;
+// colors (RGB)
+constexpr DWORD kHealthFill  = 0x2E8B2E; // green (health)
+constexpr DWORD kEmptyFill   = 0x102810; // dark green (lost health)
+constexpr DWORD kHealthCore  = 0x0A240A; // centre of a full health ring
+constexpr DWORD kEmptyCore   = 0x051005; // centre of an empty ring
+constexpr DWORD kArmourCore  = 0x2B592B; // centre of a full armour ring
+constexpr DWORD kArmourFill  = 0x7AE67A; // light green (armour)
 constexpr DWORD kTrailFill   = 0xFFE9C8; // pale "just lost" trail
 constexpr DWORD kOutline     = 0x000000;
 
@@ -99,10 +100,10 @@ constexpr float kMatchRadius = 4.0f;  // meters, to re-identify a player between
 constexpr bool kEnsureDialogCursor = true;
 constexpr bool kHideHealthbarsOnDialog = false;
 
-// nametag font (SA-MP R1). Same as /fontsize -3 but ONLY for the nametag font, chat stays normal.
-// SA-MP does fontsize*2, so -3 = 6 px smaller. Do NOT also type /fontsize -3.
+// nametag font (SA-MP R1). Same as /fontsize but ONLY for the nametag font, chat stays normal.
+// /fontsize -3 = 6 px smaller (SA-MP does fontsize*2). Do NOT also type /fontsize -3.
 constexpr bool kShrinkNametagFont = true;
-constexpr int  kNametagFontShrink = 6;   // -3
+constexpr int  kNametagFontShrink = 2;   // was 6; bigger name text so the bar is narrower than the name
 
 // typing bubble (TypingBubble.h bitmap drawn above a player's nametag)
 constexpr float kBubbleScale    = 1.0f;  // bitmap size multiplier (1.0 = drawn 1:1, 15px, like samp's hourglass glyph)
@@ -124,13 +125,17 @@ constexpr DWORD kDialogPtr_R1 = 0x21A0B8, kDialogPtr_R3_1 = 0x26E898;
 constexpr DWORD kDialogOpenOff = 0x28;
 
 constexpr DWORD kFVF = D3DFVF_XYZRHW | D3DFVF_DIFFUSE;
-constexpr int kSquares = 20;              // segments in the bar
-constexpr float kPerDot = 100.0f / kSquares; // health/armour points per segment
+constexpr int kSquares = 10;
+constexpr int kSeg = 12; // circle smoothness (tiny circles, 12 is plenty)
+constexpr float kPi = 3.14159265358979323846f;
 
 struct Vec3 { float x, y, z; };
 struct TLVertex { float x, y, z, rhw; D3DCOLOR color; };
 using CalcScreenCoors_t = bool(__cdecl*)(const Vec3*, Vec3*, float*, float*, bool, bool);
 
+std::array<TLVertex, kSquares * 8 * kSeg * 3> g_buf{};
+struct Tab { float c[kSeg + 1], s[kSeg + 1]; Tab() { for (int i = 0; i <= kSeg; ++i) { c[i] = std::cos(2.0f * kPi * i / kSeg); s[i] = std::sin(2.0f * kPi * i / kSeg); } } };
+const Tab g_tab;
 size_t g_n = 0;
 HMODULE g_self = nullptr;
 uintptr_t g_sampBase = 0;
@@ -156,13 +161,14 @@ void LogLine(const char* line) { Log("%s", line); }
 
 bool g_bubbleAll = false;
 float g_bubbleY = kBubbleY, g_bubbleX = kBubbleX;
-bool g_showArmour = false;           // chabar.ini [bar] ShowArmour=1 paints armour pale over the health (default off: bar looks like the reference)
 float g_barX = 0.0f, g_barY = 0.0f; // nudge the whole health bar (px at close range)
 struct Modules {
     bool early = true, fps = true, damage = true, light = true, ring = true, dirt = true, labels = true, screenfx = true;
-    bool rbcap = true, codsmp = true, watchdog = true, chatlogs = false;
-    bool clientfixes = true, alphafix = true;
-    bool stockguards = true, addonfix = true;
+    bool rbcap = true, codsmp = true, watchdog = true, chatlogs = false;   // ported from SOLS.asi
+    bool clientfixes = true, alphafix = true, leanboost = false;           // ported from SOLS.asi
+    bool stockguards = true, addonfix = true;                              // ported from SOLS.asi: crash guards for stock-game and samp.dll faults
+    bool space = false;                                                    // ported from SOLS.asi acoustics/Space.cpp: needs [space] values, see README
+    bool gametweaks = false, backstab = false, driverfire = false, unbreakable = false, emptygun = false;   // ported from SOLS.asi: gameplay changes, off by default
 } g_mod;
 bool g_lightCars = false;                 // [lightpools] CarHeadlights (off until verified in game)
 volatile LONG g_beat = 0;                 // EndScene call count: the Watchdog's "the game loop is alive" heartbeat
@@ -170,6 +176,9 @@ volatile LONG g_beatLive = 0;             // 1 once the EndScene hook that feeds
 volatile LONG g_chatBusy = 0;             // serialises chatlogs::Tick (monitor thread) and chatlogs::Flush (detach)
 HANDLE g_monThread = nullptr;
 bool g_testDraw = false;
+
+uint8_t g_losHead[16] = {};
+size_t  g_losHeadLen = 0;
 
 void LoadIni() {
     char path[MAX_PATH];
@@ -191,8 +200,14 @@ void LoadIni() {
     g_lightCars = GetPrivateProfileIntA("lightpools", "CarHeadlights", 0, path) != 0;
     g_mod.clientfixes = GetPrivateProfileIntA("modules", "ClientFixes", 1, path) != 0;
     g_mod.alphafix = GetPrivateProfileIntA("modules", "AlphaFix", 1, path) != 0;
+    g_mod.leanboost = GetPrivateProfileIntA("modules", "LeanBoost", 0, path) != 0;
     g_mod.stockguards = GetPrivateProfileIntA("modules", "StockGuards", 1, path) != 0;
     g_mod.addonfix = GetPrivateProfileIntA("modules", "AddonFix", 1, path) != 0;
+    g_mod.gametweaks = GetPrivateProfileIntA("modules", "GameTweaks", 0, path) != 0;
+    g_mod.backstab = GetPrivateProfileIntA("modules", "Backstab", 0, path) != 0;
+    g_mod.driverfire = GetPrivateProfileIntA("modules", "DriverFire", 0, path) != 0;
+    g_mod.unbreakable = GetPrivateProfileIntA("modules", "Unbreakable", 0, path) != 0;
+    g_mod.emptygun = GetPrivateProfileIntA("modules", "EmptyGun", 0, path) != 0;
     {
         stockguards::Options o;
         o.tasks = GetPrivateProfileIntA("stockguards", "TaskSlots", 1, path) != 0;
@@ -201,9 +216,78 @@ void LoadIni() {
         o.fxTexture = GetPrivateProfileIntA("stockguards", "FxTexture", 1, path) != 0;
         o.animNodes = GetPrivateProfileIntA("stockguards", "AnimNodes", 1, path) != 0;
         stockguards::Configure(o);
+
+        gametweaks::Options t;
+        t.noCityDrag = GetPrivateProfileIntA("gametweaks", "NoCityDrag", 0, path) != 0;
+        t.swimCap = GetPrivateProfileIntA("gametweaks", "SwimCap", 0, path) != 0;
+        t.cameraBigObjects = GetPrivateProfileIntA("gametweaks", "CameraBigObjects", 0, path) != 0;
+        char buf[64] = {};
+        GetPrivateProfileStringA("gametweaks", "SwimCapStep", "", buf, sizeof buf, path);
+        if (buf[0] && !iniparse::ParseFloatIn(buf, 0.01f, 10.0f, t.swimCapStep))
+            Log("chabar: ini [gametweaks] SwimCapStep='%s' is not a number in 0.01..10 -- using %.2f", buf, t.swimCapStep);
+        gametweaks::Configure(t);
+
+        char models[512] = {};
+        GetPrivateProfileStringA("unbreakable", "Models", "", models, sizeof models, path);
+        int ids[64];
+        const int nIds = iniparse::ParseIntList(models, ids, 64, 0, 32767);
+        unbreakable::Configure(ids, nIds);
+
+        emptygun::Layout l;
+        auto rd = [&](const char* key, uint32_t& dst) {
+            char v[32] = {};
+            GetPrivateProfileStringA("emptygun", key, "", v, sizeof v, path);
+            if (v[0] && !iniparse::ParseUnsigned(v, dst)) Log("chabar: ini [emptygun] %s='%s' is not a number -- left unset", key, v);
+        };
+        rd("PedWeapons", l.pedWeapons); rd("WeaponStride", l.weaponStride); rd("PedActiveSlot", l.pedActiveSlot);
+        rd("PedActiveSlotSize", l.pedActiveSlotSize); rd("WeaponType", l.weaponType); rd("WeaponState", l.weaponState);
+        rd("WeaponAmmoClip", l.weaponAmmoClip); rd("WeaponAmmoTotal", l.weaponAmmoTotal);
+        rd("TypeUnarmed", l.typeUnarmed); rd("StateReady", l.stateReady); rd("StateOutOfAmmo", l.stateOutOfAmmo);
+        emptygun::Configure(l);
+    }
+    g_mod.space = GetPrivateProfileIntA("modules", "Space", 0, path) != 0;
+    {
+        acoustics::LosLayout lay;
+        uint32_t* const dst[3] = { &lay.ignoreEntity, &lay.normalAt, &lay.surfaceBAt };
+        const char* const keys[3] = { "IgnoreEntityVA", "ColPointNormalAt", "ColPointSurfaceBAt" };
+        for (int i = 0; i < 3; i++) {
+            char v[32] = {};
+            GetPrivateProfileStringA("space", keys[i], "", v, sizeof v, path);
+            if (v[0] && !iniparse::ParseUnsigned(v, *dst[i])) { *dst[i] = acoustics::kUnset; Log("chabar: ini [space] %s='%s' is not a number -- left unset", keys[i], v); }
+        }
+        acoustics::Configure(lay);
+        char head[96] = {};
+        GetPrivateProfileStringA("space", "LosHead", "", head, sizeof head, path);   // e.g. "55 8B EC": hex bytes, up to 16
+        g_losHeadLen = 0;
+        for (const char* s = head; *s && g_losHeadLen != 0xFFFF;) {
+            while (*s == ' ' || *s == ',') ++s;
+            if (!*s) break;
+            char* end = nullptr;
+            const unsigned long b = std::strtoul(s, &end, 16);
+            if (end == s || b > 0xFF || g_losHeadLen >= sizeof g_losHead || (*end && *end != ' ' && *end != ',')) {
+                Log("chabar: ini [space] LosHead='%s' is not up to 16 hex bytes -- ignored", head);
+                g_losHeadLen = 0;
+                break;
+            }
+            g_losHead[g_losHeadLen++] = static_cast<uint8_t>(b);
+            s = end;
+        }
     }
     clientfixes::Configure(GetPrivateProfileIntA("clientfixes", "PedOcclusion", 1, path) != 0,
                            GetPrivateProfileIntA("clientfixes", "HideClassButtons", 0, path) != 0);
+    {
+        uint32_t fade[3] = { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu };   // unset until given in the ini
+        const char* const keys[3] = { "AlphaGeoFlagsAt", "AlphaMatAlphaAt", "AlphaModulateBit" };
+        for (int i = 0; i < 3; i++) {
+            char v[32] = {};
+            GetPrivateProfileStringA("clientfixes", keys[i], "", v, sizeof v, path);
+            if (v[0] && !iniparse::ParseUnsigned(v, fade[i])) {
+                fade[i] = 0xFFFFFFFFu;
+                Log("chabar: ini [clientfixes] %s='%s' is not a number -- left unset", keys[i], v);
+            }
+        }
+        clientfixes::ConfigureFadeLayout(fade[0], fade[1], fade[2]);
+    }
     labels::SetHideTyping(GetPrivateProfileIntA("labels", "HideTyping", 0, path) != 0);
     screenfx::Configure(GetPrivateProfileIntA("screenfx", "CRT", 1, path) != 0,
                         GetPrivateProfileIntA("screenfx", "CRTStrength", 100, path),
@@ -214,15 +298,15 @@ void LoadIni() {
     g_bubbleX = (float)(int)GetPrivateProfileIntA("bubble", "OffsetX", (int)kBubbleX, path);
     g_barX = (float)(int)GetPrivateProfileIntA("bar", "OffsetX", 0, path);
     g_barY = (float)(int)GetPrivateProfileIntA("bar", "OffsetY", 0, path);
-    g_showArmour = GetPrivateProfileIntA("bar", "ShowArmour", 0, path) != 0;
     g_bubbleAll = GetPrivateProfileIntA("bubble", "ShowAll", kBubbleDebugAll ? 1 : 0, path) != 0;
     fpsfixes::g_disableSiren = GetPrivateProfileIntA("fpsfixes", "DisableSiren", 1, path) != 0;
     GetPrivateProfileStringA("fpsfixes", "SkipGroups", "", fpsfixes::g_skip, sizeof fpsfixes::g_skip, path);
     Log("chabar: ini early=%d fps=%d damage=%d siren-off=%d skip='%s'", g_mod.early, g_mod.fps, g_mod.damage,
         (int)fpsfixes::g_disableSiren, fpsfixes::g_skip);
-    Log("chabar: ini rbcap=%d codsmp=%d watchdog=%d chatlogs=%d light-cars=%d clientfixes=%d alphafix=%d", g_mod.rbcap,
-        g_mod.codsmp, g_mod.watchdog, g_mod.chatlogs, (int)g_lightCars, g_mod.clientfixes, g_mod.alphafix);
-    Log("chabar: ini stockguards=%d addonfix=%d", g_mod.stockguards, g_mod.addonfix);
+    Log("chabar: ini rbcap=%d codsmp=%d watchdog=%d chatlogs=%d light-cars=%d clientfixes=%d alphafix=%d leanboost=%d", g_mod.rbcap,
+        g_mod.codsmp, g_mod.watchdog, g_mod.chatlogs, (int)g_lightCars, g_mod.clientfixes, g_mod.alphafix, g_mod.leanboost);
+    Log("chabar: ini stockguards=%d addonfix=%d gametweaks=%d backstab=%d driverfire=%d unbreakable=%d emptygun=%d", g_mod.stockguards, g_mod.addonfix,
+        g_mod.gametweaks, g_mod.backstab, g_mod.driverfire, g_mod.unbreakable, g_mod.emptygun);
 }
 
 LONG CALLBACK CrashLog(PEXCEPTION_POINTERS p) {
@@ -302,34 +386,6 @@ bool IsTypingAt(const Vec3& p, double now) {
 }
 
 struct TLVertexT { float x, y, z, rhw; D3DCOLOR color; float u, v; };
-constexpr DWORD kFVFT = D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1;
-std::array<TLVertexT, (kSquares * 24 + 4) * 6> g_buf{};  // pixel quads (4x4 per circle + frame), 2 triangles each
-
-// 16x16 anti-aliased disc, drawn bilinear-filtered so the small circles come out round instead of square.
-constexpr int kDiscN = 16;
-IDirect3DTexture9* g_discTex = nullptr;
-IDirect3DDevice9* g_discDev = nullptr;
-IDirect3DTexture9* GetDiscTex(IDirect3DDevice9* dev) {
-    if (g_discTex && g_discDev == dev) return g_discTex;
-    g_discTex = nullptr;   // the old device's texture is gone with it
-    IDirect3DTexture9* t = nullptr;
-    if (FAILED(dev->CreateTexture(kDiscN, kDiscN, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &t, nullptr)) || !t) return nullptr;
-    D3DLOCKED_RECT lr{};
-    if (FAILED(t->LockRect(0, &lr, nullptr, 0))) { t->Release(); return nullptr; }
-    const float c = (kDiscN - 1) * 0.5f, r = kDiscN * 0.5f - 0.5f;
-    for (int y = 0; y < kDiscN; ++y) {
-        auto* row = reinterpret_cast<DWORD*>(static_cast<BYTE*>(lr.pBits) + y * lr.Pitch);
-        for (int x = 0; x < kDiscN; ++x) {
-            const float d = std::sqrt((x - c) * (x - c) + (y - c) * (y - c));
-            const float a = std::max(0.0f, std::min(1.0f, r + 0.5f - d));
-            row[x] = (DWORD(a * 255.0f + 0.5f) << 24) | 0xFFFFFF;
-        }
-    }
-    t->UnlockRect(0);
-    g_discTex = t; g_discDev = dev;
-    return t;
-}
-
 IDirect3DTexture9* g_bubbleTex = nullptr;
 IDirect3DDevice9* g_bubbleDev = nullptr;
 
@@ -401,95 +457,42 @@ void DrawBubble(IDirect3DDevice9* dev, float cx, float cy, DWORD alpha, float s,
     // StateGuard's destructor restores texture, FVF and the other stage states.
 }
 
-// One disc as a quad; clipX cuts it off on the right (partial fill of a circle).
 void PushCircle(float cx, float cy, float diameter, D3DCOLOR c, float clipX) {
-    if (g_n + 6 > g_buf.size()) return;
+    if (g_n + kSeg * 3 > g_buf.size()) return;
     const float r = diameter * 0.5f;
-    float x0 = cx - r, x1 = cx + r;
-    if (x0 >= clipX) return;
-    float u1 = 1.0f;
-    if (clipX < x1) { u1 = (clipX - x0) / diameter; x1 = clipX; }
-    const float y0 = cy - r, y1 = cy + r;
-    const float o = -0.5f;   // D3D9 pixel centre offset
-    const TLVertexT q[4] = { {x0 + o, y0 + o, 0, 1, c, 0, 0}, {x1 + o, y0 + o, 0, 1, c, u1, 0},
-                             {x0 + o, y1 + o, 0, 1, c, 0, 1}, {x1 + o, y1 + o, 0, 1, c, u1, 1} };
-    g_buf[g_n++] = q[0]; g_buf[g_n++] = q[1]; g_buf[g_n++] = q[2];
-    g_buf[g_n++] = q[2]; g_buf[g_n++] = q[1]; g_buf[g_n++] = q[3];
+    const float ccx = std::min(cx, clipX);
+    for (int i = 0; i < kSeg; ++i) {
+        g_buf[g_n++] = {ccx, cy, 0, 1, c};
+        g_buf[g_n++] = {std::min(cx + g_tab.c[i] * r, clipX), cy + g_tab.s[i] * r, 0, 1, c};
+        g_buf[g_n++] = {std::min(cx + g_tab.c[i + 1] * r, clipX), cy + g_tab.s[i + 1] * r, 0, 1, c};
+    }
 }
 
 inline float Clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 inline DWORD WithA(DWORD a, DWORD rgb) { return (a << 24) | rgb; }
 
-// One solid rectangle. Uses the centre texel of the disc texture (fully opaque white), so it shares the disc draw call.
-void PushRect(float x0, float y0, float x1, float y1, D3DCOLOR c) {
-    if (g_n + 6 > g_buf.size()) return;
-    const float o = -0.5f;
-    const TLVertexT q[4] = { {x0 + o, y0 + o, 0, 1, c, 0.5f, 0.5f}, {x1 + o, y0 + o, 0, 1, c, 0.5f, 0.5f},
-                             {x0 + o, y1 + o, 0, 1, c, 0.5f, 0.5f}, {x1 + o, y1 + o, 0, 1, c, 0.5f, 0.5f} };
-    g_buf[g_n++] = q[0]; g_buf[g_n++] = q[1]; g_buf[g_n++] = q[2];
-    g_buf[g_n++] = q[2]; g_buf[g_n++] = q[1]; g_buf[g_n++] = q[3];
-}
-
-// 4x4 pixel sprite of one circle, read off the reference screenshot (health colours). Row 0 = top.
-// Per circle: dark centre column, bright column, two body columns; top/bottom rows are lighter (round rim).
-constexpr DWORD kSprite[4][4] = {
-    { 0x25420A, 0x49682F, 0x7A995F, 0x77955C },
-    { 0x001F00, 0x638F53, 0x335F23, 0x335F23 },
-    { 0x001D00, 0x669155, 0x315D20, 0x386427 },
-    { 0x234006, 0x4D682F, 0x7D985F, 0x7E9A62 },
-};
-
-inline DWORD Scale(DWORD rgb, float k) {
-    const int r = std::min(255, int(((rgb >> 16) & 255) * k)), g = std::min(255, int(((rgb >> 8) & 255) * k)), b = std::min(255, int((rgb & 255) * k));
-    return (DWORD(r) << 16) | (DWORD(g) << 8) | DWORD(b);
-}
-// armour (only with [bar] ShowArmour=1): same sprite lightened toward pale green; dark centres stay dark
-inline DWORD Armour(DWORD rgb) {
-    const float R = float((rgb >> 16) & 255), G = float((rgb >> 8) & 255), B = float(rgb & 255), L = (R + G + B) / 3.0f;
-    const int r = std::min(255, int(R + L * 0.5f)), g = std::min(255, int(G + L * 0.6f)), b = std::min(255, int(B + L * 0.5f));
-    return (DWORD(r) << 16) | (DWORD(g) << 8) | DWORD(b);
-}
-
 void PushBar(float cx0, float y, float hp, float hpShown, float ar, float arShown, DWORD alpha, float s) {
-    if (!g_showArmour) { ar = 0.0f; arShown = 0.0f; }
-    const float p = s;                                   // one sprite pixel on screen
-    const float step = 4.0f * p;
-    const float startX = std::floor(cx0 - step * kSquares * 0.5f);
-    const float top = std::floor(y - 2.0f * p);
-    const float fr = std::max(1.0f, std::floor(p + 0.5f));  // frame thickness
+    const float step = kStep * s, outer = kDotOuter * s, inner = kDotInner * s, core = kDotCore * s;
+    const float startX = std::floor(cx0 - step * kSquares * 0.5f + step * 0.5f);
+    const float cy = std::floor(y);
     const DWORD trailA = (alpha * 217u) / 255u;
-    // rounded black frame, one 4 px bump per circle: the top/bottom rows are darker where circles meet and
-    // see-through over the middle of each circle, which is what makes the row read as separate round dots
-    static constexpr unsigned kEdgeA[4] = { 217u, 128u, 128u, 224u };   // alpha (0-255) of the frame row, per column of a circle
-    const float botY = top + 4.0f * p;
     for (int i = 0; i < kSquares; ++i) {
-        for (int j = 0; j < 4; ++j) {
-            const float x0 = std::floor(startX + step * i + j * p), x1 = std::floor(startX + step * i + (j + 1) * p);
-            const DWORD ea = (alpha * kEdgeA[j]) / 255u;
-            PushRect(x0, top - fr, x1, top, WithA(ea, kOutline));
-            PushRect(x0, botY, x1, botY + fr, WithA(ea, kOutline));
-        }
-    }
-    const DWORD sideA = (alpha * 210u) / 255u;   // rounded ends: no corner pixels
-    PushRect(startX - fr, top, startX, botY, WithA(sideA, kOutline));
-    PushRect(startX + step * kSquares, top, startX + step * kSquares + fr, botY, WithA(sideA, kOutline));
-    for (int i = 0; i < kSquares; ++i) {
-        for (int j = 0; j < 4; ++j) {
-            const float colFrac = (j + 0.5f) / 4.0f;
-            auto covers = [&](float amount) { return amount / kPerDot - i >= colFrac; };
-            const bool hasAr = covers(ar), hasHp = covers(hp);
-            const bool trailAr = !hasAr && covers(arShown), trailHp = !hasHp && !hasAr && covers(hpShown);
-            const float x0 = std::floor(startX + step * i + j * p), x1 = std::floor(startX + step * i + (j + 1) * p);
-            for (int r = 0; r < 4; ++r) {
-                const DWORD base = kSprite[r][j];
-                DWORD col; DWORD a = alpha;
-                if (hasAr)        col = Armour(base);
-                else if (trailAr || trailHp) { col = kTrailFill; a = trailA; }
-                else if (hasHp)   col = base;
-                else              col = Scale(base, 0.30f);
-                PushRect(x0, std::floor(top + r * p), x1, std::floor(top + (r + 1) * p), WithA(a, col));
-            }
-        }
+        const float cx = startX + std::floor(step * i);
+        const float left = cx - inner * 0.5f;
+        auto layer = [&](float amount, DWORD a, DWORD rgb) {
+            const float f = Clamp01(amount / 10.0f - i);
+            if (f > 0.0f) PushCircle(cx, cy, inner, WithA(a, rgb), left + inner * f);
+        };
+        PushCircle(cx, cy, outer, WithA(alpha, kOutline), 1e9f);
+        PushCircle(cx, cy, inner, WithA(alpha, kEmptyFill), 1e9f);
+        if (hpShown > hp + 0.01f) layer(hpShown, trailA, kTrailFill);
+        layer(hp, alpha, kHealthFill);
+        if (arShown > ar + 0.01f) layer(arShown, trailA, kTrailFill);
+        layer(ar, alpha, kArmourFill);
+        // dark centre dot: ring look like the reference (colour follows what fills this dot)
+        const bool hasAr = Clamp01(ar / 10.0f - i) >= 0.5f;
+        const bool hasHp = Clamp01(hp / 10.0f - i) >= 0.5f;
+        PushCircle(cx, cy, core, WithA(alpha, hasAr ? kArmourCore : (hasHp ? kHealthCore : kEmptyCore)), 1e9f);
     }
 }
 
@@ -626,30 +629,7 @@ void __fastcall Hooked_DrawHealthBar(void*, void*, Vec3* pos, float health, floa
     if (g_n == 0) return;
 
     StateGuard guard(dev);
-    IDirect3DTexture9* disc = GetDiscTex(dev);
-    if (!disc) return;
-    {
-        DWORD a2 = 0, minF = 0, magF = 0;
-        dev->GetTextureStageState(0, D3DTSS_ALPHAARG2, &a2);
-        dev->GetSamplerState(0, D3DSAMP_MINFILTER, &minF);
-        dev->GetSamplerState(0, D3DSAMP_MAGFILTER, &magF);
-        dev->SetTexture(0, disc);
-        dev->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
-        dev->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
-        dev->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_MODULATE);
-        dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
-        dev->SetTextureStageState(0, D3DTSS_ALPHAARG2, D3DTA_DIFFUSE);
-        dev->SetFVF(kFVFT);
-        dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, static_cast<UINT>(g_n / 3), g_buf.data(), sizeof(TLVertexT));
-        // back to what the typing bubble's black box expects (texturing off, alpha from the vertex colour)
-        dev->SetTexture(0, nullptr);
-        dev->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
-        dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
-        dev->SetTextureStageState(0, D3DTSS_ALPHAARG2, a2);
-        dev->SetSamplerState(0, D3DSAMP_MINFILTER, minF);
-        dev->SetSamplerState(0, D3DSAMP_MAGFILTER, magF);
-        dev->SetFVF(kFVF);
-    }
+    dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, static_cast<UINT>(g_n / 3), g_buf.data(), sizeof(TLVertex));
 
     if (g_bubbleAll || IsTypingAt(*pos, now))
     {
@@ -810,8 +790,15 @@ DWORD WINAPI InitThread(LPVOID) {
     // Game-code patches, each signature-checked inside Install(); ClientFixes also checks samp.dll code bytes (0.3.DL R1).
     if (g_mod.clientfixes) clientfixes::Install(base, &LogLine);
     if (g_mod.alphafix) alphafix::Install(&LogLine);
+    if (g_mod.leanboost) leanboost::Install(&LogLine);
     // Ported from SOLS.asi (raw GTA SA 1.0 US addresses, each signature-checked inside Install()).
     if (g_mod.stockguards) stockguards::Install(&LogLine);
+    if (g_mod.gametweaks) gametweaks::Install(&LogLine);
+    if (g_mod.backstab) backstab::Install(&LogLine);
+    if (g_mod.driverfire) driverfire::Install(&LogLine);
+    if (g_mod.unbreakable) unbreakable::Install(&LogLine);
+    if (g_mod.emptygun) emptygun::Install(&LogLine);
+    if (g_mod.space) acoustics::Init(&LogLine, g_losHeadLen ? g_losHead : nullptr, g_losHeadLen);
 
     reloadring::SetTest(g_testDraw);
     reloadring::SetLog(&LogLine);
