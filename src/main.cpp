@@ -74,8 +74,8 @@ constexpr float kDotCore    = 2.4f;   // dark centre of each ring (px) - the "bu
 constexpr float kStep       = 7.0f;   // distance between circle centers (px)
 constexpr float kBaseY      = 23.0f;  // bar offset below nametag point (px)
 
-constexpr float kFadeStart  = 25.0f;  // fully visible up to here (meters)
-constexpr float kFadeEnd    = 50.0f;  // invisible from here (meters)
+float g_fadeStart  = 25.0f;  // fully visible up to here (meters)
+float g_fadeEnd    = 50.0f;  // invisible from here (meters)
 constexpr float kScaleNear  = 0.95f;  // size at close range
 constexpr float kScaleFar   = 0.80f;  // size at kFadeEnd
 constexpr float kScaleFrom  = 10.0f;  // meters where shrinking begins
@@ -594,14 +594,14 @@ void __fastcall Hooked_DrawHealthBar(void*, void*, Vec3* pos, float health, floa
     const bool dialogOpen = IsSampDialogOpen();
     SyncDialogCursorState(dialogOpen);
     if (dialogOpen && kHideHealthbarsOnDialog) return;
-    if (!pos || !std::isfinite(dist) || dist >= kFadeEnd) return;
+    if (!pos || !std::isfinite(dist) || dist >= g_fadeEnd) return;
 
-    float t = (dist <= kFadeStart) ? 1.0f : 1.0f - (dist - kFadeStart) / (kFadeEnd - kFadeStart);
+    float t = (dist <= g_fadeStart) ? 1.0f : 1.0f - (dist - g_fadeStart) / (g_fadeEnd - g_fadeStart);
     t = std::max(0.0f, std::min(1.0f, t));
     const DWORD a = static_cast<DWORD>(t * 255.0f);
     if (a == 0) return;
 
-    float k = (dist <= kScaleFrom) ? 0.0f : (dist - kScaleFrom) / (kFadeEnd - kScaleFrom);
+    float k = (dist <= kScaleFrom) ? 0.0f : (dist - kScaleFrom) / (g_fadeEnd - kScaleFrom);
     k = std::max(0.0f, std::min(1.0f, k));
     const float s = kScaleNear + (kScaleFar - kScaleNear) * k;
 
@@ -682,6 +682,51 @@ bool HookFontHeight(uintptr_t base) {
     }
     Log("chabar: font height signature not found (not R1?)");
     return false;
+}
+
+// /ntrange <meters> command (SA-MP 0.3DL R1)
+constexpr DWORD kOff_CChat_R1      = 0x2ACA10;
+constexpr DWORD kOff_AddMessage_R1 = 0x67BE0;
+constexpr DWORD kOff_CInput_R1     = 0x2ACA14;
+constexpr DWORD kOff_AddCommand_R1 = 0x69000;
+
+void ChatMsg(DWORD col, const char* fmt, ...) {
+    if (!g_samp) return;
+    void* chat = *reinterpret_cast<void**>(g_samp + kOff_CChat_R1);
+    if (!chat) return;
+    char buf[256];
+    va_list ap; va_start(ap, fmt);
+    _vsnprintf_s(buf, sizeof(buf), _TRUNCATE, fmt, ap);
+    va_end(ap);
+    reinterpret_cast<void(__thiscall*)(void*, DWORD, const char*)>(g_samp + kOff_AddMessage_R1)(chat, col, buf);
+}
+
+void __cdecl Cmd_NtRange(const char* params) {
+    if (!params || !*params) {
+        ChatMsg(0xFFA8A8A8, "Usage: /ntrange <5-100> (current: %.1f m)", g_fadeEnd);
+        return;
+    }
+    const float v = static_cast<float>(atof(params));
+    if (!std::isfinite(v) || v < 5.0f || v > 100.0f) {
+        ChatMsg(0xFFFF6666, "Range must be between 5 and 100 meters.");
+        return;
+    }
+    g_fadeEnd = v;
+    g_fadeStart = std::min(25.0f, v * 0.5f);
+    ChatMsg(0xFF7AE67A, "Nametag bar range set to %.1f m.", g_fadeEnd);
+}
+
+void RegisterNtRangeCmd(uintptr_t base) {
+    for (int i = 0; i < 100 && InterlockedCompareExchange(&g_running, 1, 1); ++i) {
+        void* input = *reinterpret_cast<void**>(base + kOff_CInput_R1);
+        if (input) {
+            reinterpret_cast<void(__thiscall*)(void*, const char*, void(__cdecl*)(const char*))>(base + kOff_AddCommand_R1)(
+                input, "ntrange", &Cmd_NtRange);
+            Log("chabar: registered /ntrange command");
+            return;
+        }
+        Sleep(100);
+    }
 }
 
 // Kept free of C++ objects so __try is allowed: RemoveCap reads samp.dll code bytes directly.
@@ -767,7 +812,10 @@ DWORD WINAPI InitThread(LPVOID) {
     }
     
     // Waits up to 30 s for samp.dll to be unpacked, so it runs after the fixes above.
-    if (ep == kEP_R1) HookFontHeight(base);
+    if (ep == kEP_R1) {
+        HookFontHeight(base);
+        RegisterNtRangeCmd(base);
+    }
 
     while (InterlockedCompareExchange(&g_running, 1, 1) && !GetDevice()) Sleep(100);
     Sleep(1000);
