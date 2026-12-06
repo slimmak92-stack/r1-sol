@@ -68,7 +68,7 @@ constexpr uint8_t kBubbleAlpha[kBubbleW * kBubbleH] = {
 
 
 // ================= CONFIG (tune here) =================
-constexpr float kDotOuter   = 6.4f;   // black outline circle diameter (px)
+constexpr float kDotOuter   = 8.0f;   // black outline circle diameter (px)
 constexpr float kDotInner   = 5.4f;   // colored ring diameter (px)
 constexpr float kDotCore    = 2.4f;   // dark centre of each ring (px) - the "bullseye" look
 constexpr float kStep       = 7.0f;   // distance between circle centers (px)
