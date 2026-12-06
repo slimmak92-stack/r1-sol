@@ -67,6 +67,8 @@ PedOcclusion=1
 HideClassButtons=0
 [lightpools]
 CarHeadlights=0
+[bar]
+ShowArmour=0
 [labels]
 HideTyping=0
 [dirt]

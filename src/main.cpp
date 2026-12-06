@@ -87,7 +87,7 @@ constexpr DWORD kArmourMid   = 0x78B078; // armour laid over the health from the
 constexpr DWORD kArmourHi    = 0xB0E6B0;
 constexpr DWORD kArmourLo    = 0x2B4F2B;
 constexpr DWORD kTrailFill   = 0xFFE9C8; // pale "just lost" trail
-constexpr DWORD kOutline     = 0x0C0900; // near-black frame, as in the reference
+constexpr DWORD kOutline     = 0x000000;
 
 // drain animation
 constexpr float kTrailHold   = 0.35f; // seconds the trail stays before draining
@@ -156,6 +156,7 @@ void LogLine(const char* line) { Log("%s", line); }
 
 bool g_bubbleAll = false;
 float g_bubbleY = kBubbleY, g_bubbleX = kBubbleX;
+bool g_showArmour = false;           // chabar.ini [bar] ShowArmour=1 paints armour pale over the health (default off: bar looks like the reference)
 float g_barX = 0.0f, g_barY = 0.0f; // nudge the whole health bar (px at close range)
 struct Modules {
     bool early = true, fps = true, damage = true, light = true, ring = true, dirt = true, labels = true, screenfx = true;
@@ -213,6 +214,7 @@ void LoadIni() {
     g_bubbleX = (float)(int)GetPrivateProfileIntA("bubble", "OffsetX", (int)kBubbleX, path);
     g_barX = (float)(int)GetPrivateProfileIntA("bar", "OffsetX", 0, path);
     g_barY = (float)(int)GetPrivateProfileIntA("bar", "OffsetY", 0, path);
+    g_showArmour = GetPrivateProfileIntA("bar", "ShowArmour", 0, path) != 0;
     g_bubbleAll = GetPrivateProfileIntA("bubble", "ShowAll", kBubbleDebugAll ? 1 : 0, path) != 0;
     fpsfixes::g_disableSiren = GetPrivateProfileIntA("fpsfixes", "DisableSiren", 1, path) != 0;
     GetPrivateProfileStringA("fpsfixes", "SkipGroups", "", fpsfixes::g_skip, sizeof fpsfixes::g_skip, path);
@@ -441,14 +443,15 @@ inline DWORD Scale(DWORD rgb, float k) {
     const int r = std::min(255, int(((rgb >> 16) & 255) * k)), g = std::min(255, int(((rgb >> 8) & 255) * k)), b = std::min(255, int((rgb & 255) * k));
     return (DWORD(r) << 16) | (DWORD(g) << 8) | DWORD(b);
 }
-// armour: same sprite, recoloured pale green by brightness
+// armour (only with [bar] ShowArmour=1): same sprite lightened toward pale green; dark centres stay dark
 inline DWORD Armour(DWORD rgb) {
-    const float L = (((rgb >> 16) & 255) + ((rgb >> 8) & 255) + (rgb & 255)) / 3.0f;
-    const int r = std::min(255, int(L * 0.75f + 60)), g = std::min(255, int(L * 0.75f + 95)), b = std::min(255, int(L * 0.75f + 60));
+    const float R = float((rgb >> 16) & 255), G = float((rgb >> 8) & 255), B = float(rgb & 255), L = (R + G + B) / 3.0f;
+    const int r = std::min(255, int(R + L * 0.5f)), g = std::min(255, int(G + L * 0.6f)), b = std::min(255, int(B + L * 0.5f));
     return (DWORD(r) << 16) | (DWORD(g) << 8) | DWORD(b);
 }
 
 void PushBar(float cx0, float y, float hp, float hpShown, float ar, float arShown, DWORD alpha, float s) {
+    if (!g_showArmour) { ar = 0.0f; arShown = 0.0f; }
     const float p = s;                                   // one sprite pixel on screen
     const float step = 4.0f * p;
     const float startX = std::floor(cx0 - step * kSquares * 0.5f);
@@ -456,7 +459,7 @@ void PushBar(float cx0, float y, float hp, float hpShown, float ar, float arShow
     const float fr = std::max(1.0f, std::floor(p + 0.5f));  // frame thickness
     const DWORD trailA = (alpha * 217u) / 255u;
     // black frame around the whole bar
-    PushRect(startX - fr, top - fr, startX + step * kSquares + fr, top + 4.0f * p + fr, WithA(alpha, kOutline));
+    PushRect(startX - fr, top - fr, startX + step * kSquares + fr, top + 4.0f * p + fr, WithA((alpha * 200u) / 255u, kOutline));  // reference frame is slightly see-through
     for (int i = 0; i < kSquares; ++i) {
         for (int j = 0; j < 4; ++j) {
             const float colFrac = (j + 0.5f) / 4.0f;
