@@ -298,6 +298,8 @@ void LoadIni() {
     g_bubbleX = (float)(int)GetPrivateProfileIntA("bubble", "OffsetX", (int)kBubbleX, path);
     g_barX = (float)(int)GetPrivateProfileIntA("bar", "OffsetX", 0, path);
     g_barY = (float)(int)GetPrivateProfileIntA("bar", "OffsetY", 0, path);
+    g_fadeEnd = std::max(5.0f, std::min(100.0f, (float)GetPrivateProfileIntA("bar", "Range", 50, path)));
+    g_fadeStart = std::min(25.0f, g_fadeEnd * 0.5f);
     g_bubbleAll = GetPrivateProfileIntA("bubble", "ShowAll", kBubbleDebugAll ? 1 : 0, path) != 0;
     fpsfixes::g_disableSiren = GetPrivateProfileIntA("fpsfixes", "DisableSiren", 1, path) != 0;
     GetPrivateProfileStringA("fpsfixes", "SkipGroups", "", fpsfixes::g_skip, sizeof fpsfixes::g_skip, path);
