@@ -1,3 +1,12 @@
+# Cleanup pass
+
+Removed because they could not work as shipped or were switched off and unused:
+Space (analysis half only, played no sound, needed 3 unknown game values), EmptyGun (needed 11 unknown layout values),
+the >152-material fade guard in ClientFixes (needed 3 unknown values), LeanBoost, GameTweaks, Backstab, DriverFire, Unbreakable
+(all off by default), and IniParse.h with its self-test (only those modules used it). Their ini keys are gone too.
+
+---
+
 # Porting inventory: sols-asi-main -> sols-healthbar-main (chabar.asi)
 
 Source of truth: the two zips you gave me. Every address, byte signature and offset in the new code was copied from the SOLS.asi source

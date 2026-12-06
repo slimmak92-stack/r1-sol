@@ -46,17 +46,10 @@ add_library(chabar SHARED
     src/ChatLogs.cpp
     src/Watchdog.cpp
     src/CodsmpGuard.cpp
-    src/LeanBoost.cpp
     src/ClientFixes.cpp
     src/AlphaFix.cpp
     src/StockGuards.cpp
-    src/GameTweaks.cpp
-    src/Backstab.cpp
-    src/DriverFire.cpp
-    src/Unbreakable.cpp
-    src/EmptyGun.cpp
     src/AddonFix.cpp
-    src/Space.cpp
     ${MINHOOK_SOURCES}
 )
 
