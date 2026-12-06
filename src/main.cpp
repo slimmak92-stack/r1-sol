@@ -60,9 +60,9 @@ constexpr uint8_t kBubbleAlpha[kBubbleW * kBubbleH] = {
 
 
 // ================= CONFIG (tune here) =================
-constexpr float kDotOuter   = 4.6f;   // black outline circle diameter (px)
-constexpr float kDotInner   = 3.6f;   // coloured ring diameter (px)
-constexpr float kDotCore    = 1.5f;   // dark centre of each circle (px)
+constexpr float kDotOuter   = 5.0f;   // black outline circle diameter (px)
+constexpr float kDotInner   = 4.0f;   // coloured ring diameter (px)
+constexpr float kDotCore    = 1.6f;   // dark centre of each circle (px)
 constexpr float kStep       = 4.0f;   // distance between circle centres (px): 20 x 4 = an 80 px bar
 constexpr float kBaseY      = 25.0f;  // bar offset below nametag point (px), leaves a gap under the name; fine-tune with chabar.ini [bar] OffsetY
 
@@ -117,18 +117,12 @@ constexpr DWORD kDialogPtr_R1 = 0x21A0B8, kDialogPtr_R3_1 = 0x26E898;
 constexpr DWORD kDialogOpenOff = 0x28;
 
 constexpr DWORD kFVF = D3DFVF_XYZRHW | D3DFVF_DIFFUSE;
-constexpr int kSeg = 12; // circle smoothness
-constexpr float kPi = 3.14159265358979323846f;
 constexpr int kSquares = 20;              // segments in the bar
 constexpr float kPerDot = 100.0f / kSquares; // health/armour points per segment
 
 struct Vec3 { float x, y, z; };
 struct TLVertex { float x, y, z, rhw; D3DCOLOR color; };
 using CalcScreenCoors_t = bool(__cdecl*)(const Vec3*, Vec3*, float*, float*, bool, bool);
-
-std::array<TLVertex, kSquares * 8 * kSeg * 3> g_buf{};
-struct Tab { float c[kSeg + 1], s[kSeg + 1]; Tab() { for (int i = 0; i <= kSeg; ++i) { c[i] = std::cos(2.0f * kPi * i / kSeg); s[i] = std::sin(2.0f * kPi * i / kSeg); } } };
-const Tab g_tab;
 
 size_t g_n = 0;
 HMODULE g_self = nullptr;
@@ -299,6 +293,33 @@ bool IsTypingAt(const Vec3& p, double now) {
 }
 
 struct TLVertexT { float x, y, z, rhw; D3DCOLOR color; float u, v; };
+constexpr DWORD kFVFT = D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1;
+std::array<TLVertexT, kSquares * 8 * 6> g_buf{};   // 8 layers per circle, 2 triangles each
+
+// 16x16 anti-aliased disc, drawn bilinear-filtered so the small circles come out round instead of square.
+constexpr int kDiscN = 16;
+IDirect3DTexture9* g_discTex = nullptr;
+IDirect3DDevice9* g_discDev = nullptr;
+IDirect3DTexture9* GetDiscTex(IDirect3DDevice9* dev) {
+    if (g_discTex && g_discDev == dev) return g_discTex;
+    g_discTex = nullptr;   // the old device's texture is gone with it
+    IDirect3DTexture9* t = nullptr;
+    if (FAILED(dev->CreateTexture(kDiscN, kDiscN, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &t, nullptr)) || !t) return nullptr;
+    D3DLOCKED_RECT lr{};
+    if (FAILED(t->LockRect(0, &lr, nullptr, 0))) { t->Release(); return nullptr; }
+    const float c = (kDiscN - 1) * 0.5f, r = kDiscN * 0.5f - 0.5f;
+    for (int y = 0; y < kDiscN; ++y) {
+        auto* row = reinterpret_cast<DWORD*>(static_cast<BYTE*>(lr.pBits) + y * lr.Pitch);
+        for (int x = 0; x < kDiscN; ++x) {
+            const float d = std::sqrt((x - c) * (x - c) + (y - c) * (y - c));
+            const float a = std::max(0.0f, std::min(1.0f, r + 0.5f - d));
+            row[x] = (DWORD(a * 255.0f + 0.5f) << 24) | 0xFFFFFF;
+        }
+    }
+    t->UnlockRect(0);
+    g_discTex = t; g_discDev = dev;
+    return t;
+}
 
 IDirect3DTexture9* g_bubbleTex = nullptr;
 IDirect3DDevice9* g_bubbleDev = nullptr;
@@ -371,15 +392,20 @@ void DrawBubble(IDirect3DDevice9* dev, float cx, float cy, DWORD alpha, float s,
     // StateGuard's destructor restores texture, FVF and the other stage states.
 }
 
+// One disc as a quad; clipX cuts it off on the right (partial fill of a circle).
 void PushCircle(float cx, float cy, float diameter, D3DCOLOR c, float clipX) {
-    if (g_n + kSeg * 3 > g_buf.size()) return;
+    if (g_n + 6 > g_buf.size()) return;
     const float r = diameter * 0.5f;
-    const float ccx = std::min(cx, clipX);
-    for (int i = 0; i < kSeg; ++i) {
-        g_buf[g_n++] = {ccx, cy, 0, 1, c};
-        g_buf[g_n++] = {std::min(cx + g_tab.c[i] * r, clipX), cy + g_tab.s[i] * r, 0, 1, c};
-        g_buf[g_n++] = {std::min(cx + g_tab.c[i + 1] * r, clipX), cy + g_tab.s[i + 1] * r, 0, 1, c};
-    }
+    float x0 = cx - r, x1 = cx + r;
+    if (x0 >= clipX) return;
+    float u1 = 1.0f;
+    if (clipX < x1) { u1 = (clipX - x0) / diameter; x1 = clipX; }
+    const float y0 = cy - r, y1 = cy + r;
+    const float o = -0.5f;   // D3D9 pixel centre offset
+    const TLVertexT q[4] = { {x0 + o, y0 + o, 0, 1, c, 0, 0}, {x1 + o, y0 + o, 0, 1, c, u1, 0},
+                             {x0 + o, y1 + o, 0, 1, c, 0, 1}, {x1 + o, y1 + o, 0, 1, c, u1, 1} };
+    g_buf[g_n++] = q[0]; g_buf[g_n++] = q[1]; g_buf[g_n++] = q[2];
+    g_buf[g_n++] = q[2]; g_buf[g_n++] = q[1]; g_buf[g_n++] = q[3];
 }
 
 inline float Clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
@@ -543,7 +569,30 @@ void __fastcall Hooked_DrawHealthBar(void*, void*, Vec3* pos, float health, floa
     if (g_n == 0) return;
 
     StateGuard guard(dev);
-    dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, static_cast<UINT>(g_n / 3), g_buf.data(), sizeof(TLVertex));
+    IDirect3DTexture9* disc = GetDiscTex(dev);
+    if (!disc) return;
+    {
+        DWORD a2 = 0, minF = 0, magF = 0;
+        dev->GetTextureStageState(0, D3DTSS_ALPHAARG2, &a2);
+        dev->GetSamplerState(0, D3DSAMP_MINFILTER, &minF);
+        dev->GetSamplerState(0, D3DSAMP_MAGFILTER, &magF);
+        dev->SetTexture(0, disc);
+        dev->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+        dev->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+        dev->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_MODULATE);
+        dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+        dev->SetTextureStageState(0, D3DTSS_ALPHAARG2, D3DTA_DIFFUSE);
+        dev->SetFVF(kFVFT);
+        dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, static_cast<UINT>(g_n / 3), g_buf.data(), sizeof(TLVertexT));
+        // back to what the typing bubble's black box expects (texturing off, alpha from the vertex colour)
+        dev->SetTexture(0, nullptr);
+        dev->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+        dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+        dev->SetTextureStageState(0, D3DTSS_ALPHAARG2, a2);
+        dev->SetSamplerState(0, D3DSAMP_MINFILTER, minF);
+        dev->SetSamplerState(0, D3DSAMP_MAGFILTER, magF);
+        dev->SetFVF(kFVF);
+    }
 
     if (g_bubbleAll || IsTypingAt(*pos, now))
     {
