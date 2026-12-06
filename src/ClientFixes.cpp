@@ -124,9 +124,47 @@ void OnVehicleCount(safetyhook::Context& ctx) {
     Note(g_vehicleCountSkips, "samp's vehicle model count skipped a car on a private model slot");
 }
 
+constexpr uint32_t kUnsetLayout = 0xFFFFFFFFu;   // "not given": never a real offset or bit
+
 // ---- guards added from the newer SOLS.asi ClientFixes.cpp (addresses, byte signatures and logic copied from it) -----------------------
 using RwBool   = int32_t;
 using RwUInt32 = uint32_t;
+
+// RenderAtomicWithAlpha: SA copies a model's material colours into a fixed stack buffer; SOLS notes it overflows above 152 materials.
+// Models up to kSafeMats go straight to SA's own code. Larger ones are drawn here. Only these three values are NOT in either zip
+// (they come from plugin-sdk's RpGeometry / RpMaterial / RpGeometryFlag), so they are read from chabar.ini [clientfixes] and the hook
+// stays uninstalled until all three are set. Offsets 0x20 / 0x24 and 0x18 are from your Dirt.cpp (RenderWare 3.6 layout, as used there).
+constexpr uintptr_t kFnRenderAtomicWithAlpha = 0x732480, kFnAtomicDefaultRender = 0x7491C0;
+const uint8_t kAlphaAtomicHead[15] = { 0x81, 0xEC, 0x98, 0x00, 0x00, 0x00, 0x53, 0x55, 0x8B, 0xAC, 0x24, 0xA4, 0x00, 0x00, 0x00 };
+constexpr int kAlphaMats = 1024, kSafeMats = 152;
+constexpr size_t kAtomicGeometry = 0x18, kGeoMaterials = 0x20, kGeoNumMaterials = 0x24;
+SafetyHookInline g_alphaAtomic{};
+volatile LONG    g_alphaWide = 0;
+uint32_t g_geoFlagsAt = kUnsetLayout, g_matAlphaAt = kUnsetLayout, g_modulateBit = kUnsetLayout;
+
+void __cdecl HookRenderAtomicWithAlpha(void* atomic, int alpha) {
+    uint8_t* geo = atomic ? *reinterpret_cast<uint8_t**>(static_cast<uint8_t*>(atomic) + kAtomicGeometry) : nullptr;
+    uint8_t** mats = geo ? *reinterpret_cast<uint8_t***>(geo + kGeoMaterials) : nullptr;
+    const int all = geo ? *reinterpret_cast<const int*>(geo + kGeoNumMaterials) : 0;
+    if (!mats || all <= kSafeMats || all > 0x10000) {
+        g_alphaAtomic.original<void(__cdecl*)(void*, int)>()(atomic, alpha);
+        return;
+    }
+    Note(g_alphaWide, "a fading model with more than 152 materials drawn safely (SA's own overflows at 0x732480)");
+    uint32_t& flags = *reinterpret_cast<uint32_t*>(geo + g_geoFlagsAt);
+    const uint32_t savedFlags = flags;
+    const int n = all < kAlphaMats ? all : kAlphaMats;
+    uint8_t saved[kAlphaMats];
+    flags = savedFlags | (1u << g_modulateBit);
+    for (int k = 0; k < n; k++) {
+        uint8_t& a = mats[k][g_matAlphaAt];
+        saved[k] = a;
+        if (a > alpha) a = static_cast<uint8_t>(alpha);
+    }
+    reinterpret_cast<void*(__cdecl*)(void*)>(kFnAtomicDefaultRender)(atomic);
+    for (int k = 0; k < n; k++) mats[k][g_matAlphaAt] = saved[k];
+    flags = savedFlags;
+}
 
 // samp's model file reader (samp.dll 0.3.DL): a chunk longer than the data left in its parent is cut to what is there.
 constexpr uintptr_t kChunkRead = 0xBDA10, kChunkReadSet = 0xBDAD3;
@@ -231,6 +269,15 @@ void InstallCrashGuards(uintptr_t samp) {
         g_vehicleCount = safetyhook::create_mid(reinterpret_cast<void*>(samp + kVehicleCount), &OnVehicleCount);
         if (g_log) g_log(g_vehicleCount ? "clientfixes: samp's vehicle model count skips private model slots" : "clientfixes: vehicle count guard FAILED");
     } else if (g_log) g_log("clientfixes: samp's vehicle model count is not the known code -- left alone");
+    {
+        const bool layoutOk = g_geoFlagsAt != kUnsetLayout && g_matAlphaAt != kUnsetLayout && g_modulateBit != kUnsetLayout
+                              && g_geoFlagsAt % 4 == 0 && g_geoFlagsAt < 0x100 && g_matAlphaAt < 0x40 && g_modulateBit < 32;
+        if (!layoutOk) { if (g_log) g_log("clientfixes: fading model guard not installed: chabar.ini [clientfixes] AlphaGeoFlagsAt / AlphaMatAlphaAt / AlphaModulateBit are not all set (see README)"); }
+        else if (Expect(kFnRenderAtomicWithAlpha, kAlphaAtomicHead, sizeof kAlphaAtomicHead)) {
+            g_alphaAtomic = safetyhook::create_inline(reinterpret_cast<void*>(kFnRenderAtomicWithAlpha), reinterpret_cast<void*>(&HookRenderAtomicWithAlpha));
+            if (g_log) g_log(g_alphaAtomic ? "clientfixes: a fading model with more than 152 materials is drawn safely" : "clientfixes: fading material guard FAILED");
+        } else if (g_log) g_log("clientfixes: CVisibilityPlugins::RenderAtomicWithAlpha is not the 1.0 US code -- left alone");
+    }
     if (samp && Expect(samp + kChunkRead, kChunkReadHead, sizeof kChunkReadHead) && Expect(samp + kChunkReadSet, kChunkReadSetCode, sizeof kChunkReadSetCode)) {
         g_chunkRead = safetyhook::create_inline(reinterpret_cast<void*>(samp + kChunkRead), reinterpret_cast<void*>(&HookChunkRead));
         if (g_log) g_log(g_chunkRead ? "clientfixes: samp's model file reader stops at the end of a downloaded file cut short" : "clientfixes: model file chunk guard FAILED");
@@ -260,6 +307,12 @@ void InstallCrashGuards(uintptr_t samp) {
 void Configure(bool pedOcclusion, bool hideClassButtons) {
     g_pedOcclusion = pedOcclusion;
     g_hideClassButtons = hideClassButtons;
+}
+
+void ConfigureFadeLayout(uint32_t geometryFlagsAt, uint32_t materialAlphaAt, uint32_t modulateColorBit) {
+    g_geoFlagsAt = geometryFlagsAt;
+    g_matAlphaAt = materialAlphaAt;
+    g_modulateBit = modulateColorBit;
 }
 
 void Install(uintptr_t samp, void (*log)(const char* line)) {
@@ -293,6 +346,7 @@ void Uninstall() {
     g_dynVbCreate.reset();
     g_objectTexts.reset();
     g_chunkRead.reset();
+    g_alphaAtomic.reset();
     g_vehicleCount.reset();
     g_footSteps.reset();
     g_roadsignRender.reset();
