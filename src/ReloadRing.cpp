@@ -290,11 +290,15 @@ void Centre(const D3DVIEWPORT9& vp, float& x, float& y) {
 const D3DRENDERSTATETYPE kRS[]   = { D3DRS_ZENABLE, D3DRS_ZWRITEENABLE, D3DRS_CULLMODE, D3DRS_LIGHTING, D3DRS_ALPHATESTENABLE,
                                      D3DRS_ALPHABLENDENABLE, D3DRS_SRCBLEND, D3DRS_DESTBLEND, D3DRS_BLENDOP, D3DRS_FOGENABLE,
                                      D3DRS_STENCILENABLE, D3DRS_SCISSORTESTENABLE, D3DRS_COLORWRITEENABLE, D3DRS_SRGBWRITEENABLE,
-                                     D3DRS_SEPARATEALPHABLENDENABLE };
+                                     D3DRS_SEPARATEALPHABLENDENABLE,
+                                     D3DRS_SHADEMODE, D3DRS_FILLMODE, D3DRS_DITHERENABLE, D3DRS_SPECULARENABLE };
 const DWORD kRSval[]             = { FALSE, FALSE, D3DCULL_NONE, FALSE, FALSE,
                                      TRUE, D3DBLEND_SRCALPHA, D3DBLEND_INVSRCALPHA, D3DBLENDOP_ADD, FALSE,
                                      FALSE, FALSE, 0xF, FALSE,
-                                     FALSE };
+                                     FALSE,
+                                     // The game can leave flat shading / dither on. Flat shading gives every triangle ONE vertex alpha,
+                                     // which kills the soft anti-aliasing ramp on every edge (hard, stair-stepped ring). Force smooth.
+                                     D3DSHADE_GOURAUD, D3DFILL_SOLID, FALSE, FALSE };
 constexpr int kNumRS = sizeof(kRS) / sizeof(kRS[0]);
 
 struct StageState { DWORD stage; D3DTEXTURESTAGESTATETYPE type; DWORD value; };
