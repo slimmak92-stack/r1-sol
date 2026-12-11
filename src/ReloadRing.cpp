@@ -5,7 +5,10 @@
 //     seeded from the weapon's own timer. The ring never completes before the game says the reload is over;
 //     it is eased toward the estimate so it moves smoothly instead of stepping.
 //   * The ring is built from three layers (outline, track, fill). Every edge - rims and the two ends of the
-//     fill arc - gets a 1 px anti-aliasing ramp centred on the edge, so it stays smooth without MSAA.
+//     fill arc - gets a narrow anti-aliasing ramp centred on the edge, so it stays smooth without MSAA.
+//   * Crispness: sizes are snapped to whole pixels and the ring is placed so its edges fall on pixel boundaries
+//     at the four compass points (D3D9 pixel centres sit on integer coordinates, so the centre is an integer
+//     and the radii are n + 0.5). EdgeSoftness sets the width of the AA ramp (0 = hard edges).
 //   * When a reload ends the ring simply disappears (no finishing effect).
 #include "ReloadRing.h"
 
@@ -43,9 +46,12 @@ constexpr int kMaxWeaponType = 47;
 
 // ---- config ----------------------------------------------------------------------------------------------
 struct Config {
-    float radius = 15.0f, thickness = 4.2f, outline = 1.4f;   // px at 1080p
+    float radius = 15.0f, thickness = 4.2f, outline = 1.4f;   // px at 1080p, before Scale
+    float scale = 6.0f;                                       // overall size multiplier (1 = the old small ring, 6 = ~247 px across at 1080p)
     float opacity = 1.0f;
     DWORD fillStart = 0xFFFFFF, fillEnd = 0xFFFFFF, track = 0x464646;
+    float softness = 0.7f;   // AA ramp width in px (0 = hard, 1 = soft)
+    bool  snap = true;       // snap size and position to the pixel grid
     bool  smooth = true;
 };
 Config g_cfg;
@@ -296,6 +302,7 @@ void SetTest(bool on) { g_test = on; }
 
 void LoadConfig(const char* ini) {
     Config c;
+    c.scale      = ReadFloat(ini, "Scale", c.scale, 0.5f, 8.0f);
     c.radius     = ReadFloat(ini, "Radius", c.radius, 6.0f, 80.0f);
     c.thickness  = ReadFloat(ini, "Thickness", c.thickness, 1.0f, 20.0f);
     c.outline    = ReadFloat(ini, "Outline", c.outline, 0.0f, 6.0f);
@@ -304,6 +311,8 @@ void LoadConfig(const char* ini) {
     c.fillEnd    = ReadHex(ini, "FillColorEnd", c.fillStart);   // same as start unless set
     c.track      = ReadHex(ini, "TrackColor", c.track);
     c.smooth     = GetPrivateProfileIntA("reloadring", "Smooth", 1, ini) != 0;
+    c.softness   = ReadFloat(ini, "EdgeSoftness", c.softness, 0.0f, 2.0f);
+    c.snap       = GetPrivateProfileIntA("reloadring", "PixelSnap", 1, ini) != 0;
     g_cfg = c;
 }
 
@@ -336,12 +345,21 @@ void Draw(IDirect3DDevice9* dev) {
     D3DVIEWPORT9 vp{};
     if (FAILED(dev->GetViewport(&vp)) || !vp.Width || !vp.Height) return;
 
-    const float scale = vp.Height / 1080.0f, px = scale < 1.0f ? 1.0f : scale;
-    const float rIn = g_cfg.radius * scale, rOut = rIn + g_cfg.thickness * px;
-    const float edge = g_cfg.outline * px, aa = 1.0f * px;
+    const float res = vp.Height / 1080.0f, px = res < 1.0f ? 1.0f : res;   // screen scale
+    const float k = g_cfg.scale;
+    float rIn = g_cfg.radius * res * k, thick = g_cfg.thickness * px * k, edge = g_cfg.outline * px * k;
+    const float aa = g_cfg.softness * px;
 
     Mesh m;
     Centre(vp, m.cx, m.cy);
+    if (g_cfg.snap) {
+        // whole-pixel sizes; integer centre + radii of n + 0.5 puts the edges on pixel boundaries
+        m.cx = std::floor(m.cx + 0.5f); m.cy = std::floor(m.cy + 0.5f);
+        rIn = std::floor(rIn) + 0.5f;
+        thick = std::max(1.0f, std::floor(thick + 0.5f));
+        edge = edge > 0.0f ? std::max(1.0f, std::floor(edge + 0.5f)) : 0.0f;
+    }
+    const float rOut = rIn + thick;
     m.v.reserve(4096);
 
     const float a = g_cfg.opacity;

@@ -161,6 +161,8 @@ FireColor=FFFFFF
 Dynamic=6
 [reloadring]
 ; all optional. Sizes are pixels at 1080p (scaled with the screen height). Colours are RRGGBB hex.
+; Scale multiplies Radius/Thickness/Outline: 1 = small (~41 px across at 1080p), 2 = ~82 px, 6 = default (~247 px, the big 1920x1080 render)
+Scale=6
 Radius=15
 Thickness=4.2
 Outline=1.4
@@ -170,6 +172,10 @@ FillColor=FFFFFF
 FillColorEnd=FFFFFF
 TrackColor=464646
 Smooth=1
+; edge crispness: PixelSnap=1 snaps size/position to whole pixels; EdgeSoftness is the anti-aliasing ramp width
+; in px (0 = hard edges, 1 = soft, default 0.7)
+PixelSnap=1
+EdgeSoftness=0.7
 [screenfx]
 CRT=1
 CRTStrength=100
