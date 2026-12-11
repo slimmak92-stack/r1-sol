@@ -24,6 +24,7 @@
 #include "LightPools.h"
 #include "Dirt.h"
 #include "ReloadRing.h"
+#include "Crosshair.h"
 #include "ScreenFx.h"
 #include "Labels.h"
 #include "RemoveCap.h"
@@ -163,7 +164,7 @@ bool g_bubbleAll = false;
 float g_bubbleY = kBubbleY, g_bubbleX = kBubbleX;
 float g_barX = 0.0f, g_barY = 0.0f; // nudge the whole health bar (px at close range)
 struct Modules {
-    bool early = true, fps = true, damage = true, light = true, ring = true, dirt = true, labels = true, screenfx = true;
+    bool early = true, fps = true, damage = true, light = true, ring = true, cross = true, dirt = true, labels = true, screenfx = true;
     bool rbcap = true, codsmp = true, watchdog = true, chatlogs = false;   // ported from SOLS.asi
     bool clientfixes = true, alphafix = true, leanboost = false;           // ported from SOLS.asi
     bool stockguards = true, addonfix = true;                              // ported from SOLS.asi: crash guards for stock-game and samp.dll faults
@@ -191,6 +192,7 @@ void LoadIni() {
     g_mod.dirt = GetPrivateProfileIntA("modules", "Dirt", 1, path) != 0;
     g_mod.light = GetPrivateProfileIntA("modules", "LightPools", 1, path) != 0;
     g_mod.ring = GetPrivateProfileIntA("modules", "ReloadRing", 1, path) != 0;
+    g_mod.cross = GetPrivateProfileIntA("modules", "Crosshair", 1, path) != 0;
     g_mod.screenfx = GetPrivateProfileIntA("modules", "ScreenFx", 1, path) != 0;
     g_mod.labels = GetPrivateProfileIntA("modules", "Labels", 1, path) != 0;
     g_mod.rbcap = GetPrivateProfileIntA("modules", "RemoveCap", 1, path) != 0;
@@ -294,6 +296,8 @@ void LoadIni() {
                         GetPrivateProfileIntA("screenfx", "FilmGrain", 1, path) != 0,
                         GetPrivateProfileIntA("screenfx", "GrainStrength", 25, path));
     g_testDraw = GetPrivateProfileIntA("debug", "TestDraw", 0, path) != 0;
+    reloadring::LoadConfig(path);
+    crosshair::LoadConfig(path);
     g_bubbleY = (float)(int)GetPrivateProfileIntA("bubble", "OffsetY", (int)kBubbleY, path);
     g_bubbleX = (float)(int)GetPrivateProfileIntA("bubble", "OffsetX", (int)kBubbleX, path);
     g_barX = (float)(int)GetPrivateProfileIntA("bar", "OffsetX", 0, path);
@@ -652,6 +656,7 @@ HRESULT __stdcall HookEndScene(IDirect3DDevice9* dev) {
     if (dev == GetDevice() || dev == g_hookDev) {
         if (!s_logged) { s_logged = true; Log("chabar: EndScene hook running"); }
         InterlockedIncrement(&g_beat);
+        if (g_mod.cross) crosshair::Draw(dev);
         if (g_mod.ring) reloadring::Draw(dev);
         if (g_mod.screenfx) screenfx::Draw(dev);
     }
@@ -803,8 +808,10 @@ DWORD WINAPI InitThread(LPVOID) {
     if (g_mod.space) acoustics::Init(&LogLine, g_losHeadLen ? g_losHead : nullptr, g_losHeadLen);
 
     reloadring::SetTest(g_testDraw);
+    crosshair::SetTest(g_testDraw);
+    if (g_mod.cross) crosshair::Install(&LogLine);
     reloadring::SetLog(&LogLine);
-    if (g_mod.ring || g_mod.watchdog) {
+    if (g_mod.ring || g_mod.cross || g_mod.watchdog) {
         IDirect3DDevice9* dev = GetDevice();
         void** vt = dev ? *reinterpret_cast<void***>(dev) : nullptr;
         g_hookDev = dev;

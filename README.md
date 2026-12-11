@@ -21,8 +21,9 @@ cmake --build build --config Release
 - `SampDamageFix` – keeps EBX in samp's ComputeDamageResponse hook (R1)
 - `Dirt` – rebuilds blank vehicle grime textures from vehicle.txd and renders each car's own dirt level (SilentPatch is not needed: its vehicle-dirt fix is ported in, `[dirt] RemapFix=1`). Cars with a driver also get dirtier by the distance they drive (`DriveBuildup`, `MetresPerLevel`; the default is uncalibrated). Math is in `DirtMath.h`, checked by `tools/dirtmath_selftest.cpp`. If `vehiclegrunge256` in vehicle.txd is solid white (no dirt), a built-in tileable dirt pattern (`DirtGrunge.h`, checked by `tools/dirtgrunge_selftest.cpp`) is used instead
 - `LightPools` – lamp light pools also fall on large static objects
+- `Crosshair` – custom crosshair drawn on the aim point (EndScene hook). Five styles (cross, dot, circle, cross + dot, T), outline, colours, opacity; the gap can widen with movement speed and kick out when you fire. The stock aim crosshair is hidden by a signature-checked 6-byte patch at 0x58E21E (`HideStock=1`; gta_sa.exe 1.0 US). `[crosshair]` in the ini
 - `ScreenFx` – CRT scanlines + film grain overlay ported from ManhuntHUD (FX.cpp), drawn over the finished frame from the EndScene hook. The grain uses ManhuntHUD's own 64x64 noise texture, embedded in `ScreenFx.cpp` (no txd needed). `[screenfx]` in the ini
-- `ReloadRing` – ring around the screen centre while reloading (EndScene hook)
+- `ReloadRing` – own implementation: a progress ring on the crosshair while reloading (EndScene hook). Reload length is learned per weapon and the fill is eased; a finished reload pops the ring outward and fades it, a cancelled one just disappears. Look and colours are set in `[reloadring]`
 - `Labels` – hooks samp's 3D-label text draw: `{FAFA01}` in a nametag draws samp's hourglass (AFK) glyph, `{FAFA02}` marks the player as typing (chabar draws its own bubble). Needs 0.3DL R1 offsets, signature-checked
 - `RemoveCap` – raises samp's RemoveBuilding list from 1000 to 8192 entries (ported from SOLS.asi). samp 0.3.DL R1 offsets only; code bytes and image size are checked first, otherwise it stays out of the way
 - `CodsmpGuard` – finds other ASIs' unhook-call-rehook `CreateFileA` hooks (the codsmp pattern) and routes them through one gate so two threads cannot corrupt each other's patch
@@ -57,6 +58,7 @@ FpsFixes=1
 SampDamageFix=1
 LightPools=1
 ReloadRing=1
+Crosshair=1
 ScreenFx=1
 Dirt=1
 Labels=1
@@ -134,6 +136,43 @@ ColPointNormalAt=
 ColPointSurfaceBAt=
 ; optional: first bytes (hex, up to 16) of CWorld::ProcessLineOfSight at 0x56BA00 on your exe, to verify the address
 LosHead=
+[crosshair]
+; all optional. Sizes are pixels at 1080p. Colours are RRGGBB hex.
+; Style: 0 cross, 1 dot, 2 circle, 3 cross + dot, 4 T (no top arm)
+Style=0
+; Mode: 0 only while aiming, 1 always (screen centre when not aiming)
+Mode=0
+; HideStock=1 hides the stock aim crosshair (only written if the exe bytes match)
+HideStock=1
+; GunsOnly=1 hides ours with fists, melee and thrown weapons (ignored while the stock one is hidden)
+GunsOnly=1
+Length=7
+Thickness=2
+Gap=4
+Outline=1
+DotSize=2
+Radius=9
+Opacity=100
+Color=FFFFFF
+OutlineColor=000000
+; colour while firing (defaults to Color)
+FireColor=FFFFFF
+; extra gap in px at sprint speed, also used for the fire kick. 0 = fixed crosshair
+Dynamic=6
+[reloadring]
+; all optional. Sizes are pixels at 1080p (scaled with the screen height). Colours are RRGGBB hex.
+Radius=15
+Thickness=4.2
+Outline=1.4
+Opacity=100
+FillColor=FFFFFF
+; set FillColorEnd to blend the fill from FillColor to this colour around the ring (e.g. FF3030 -> 40FF60)
+FillColorEnd=FFFFFF
+TrackColor=464646
+FlashColor=FFFFFF
+CenterDot=1
+Flash=1
+Smooth=1
 [screenfx]
 CRT=1
 CRTStrength=100

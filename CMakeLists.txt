@@ -40,6 +40,7 @@ add_library(chabar SHARED
     src/LightPools.cpp
     src/Dirt.cpp
     src/ReloadRing.cpp
+    src/Crosshair.cpp
     src/ScreenFx.cpp
     src/Labels.cpp
     src/RemoveCap.cpp
