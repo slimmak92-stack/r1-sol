@@ -47,7 +47,7 @@ constexpr int kMaxWeaponType = 47;
 // ---- config ----------------------------------------------------------------------------------------------
 struct Config {
     float radius = 15.0f, thickness = 4.2f, outline = 1.4f;   // px at 1080p, before Scale
-    float scale = 6.0f;                                       // overall size multiplier (1 = the old small ring, 6 = ~247 px across at 1080p)
+    float scale = 2.0f;                                       // overall size multiplier (1 = ~41 px across at 1080p, 2 = ~82 px, 6 = ~247 px)
     float opacity = 1.0f;
     DWORD fillStart = 0xFFFFFF, fillEnd = 0xFFFFFF, track = 0x464646;
     float softness = 0.7f;   // AA ramp width in px (0 = hard, 1 = soft)

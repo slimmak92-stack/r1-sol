@@ -161,8 +161,8 @@ FireColor=FFFFFF
 Dynamic=6
 [reloadring]
 ; all optional. Sizes are pixels at 1080p (scaled with the screen height). Colours are RRGGBB hex.
-; Scale multiplies Radius/Thickness/Outline: 1 = small (~41 px across at 1080p), 2 = ~82 px, 6 = default (~247 px, the big 1920x1080 render)
-Scale=6
+; Scale multiplies Radius/Thickness/Outline: 1 = ~41 px across at 1080p, 2 = default (~82 px), 3 = ~123 px, 6 = ~247 px
+Scale=2
 Radius=15
 Thickness=4.2
 Outline=1.4
