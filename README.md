@@ -161,11 +161,11 @@ FireColor=FFFFFF
 Dynamic=6
 [reloadring]
 ; all optional. Sizes are pixels at 1080p (scaled with the screen height). Colours are RRGGBB hex.
-; Scale multiplies Radius/Thickness/Outline: 1 = ~41 px across at 1080p, 2 = default (~82 px), 3 = ~123 px, 6 = ~247 px
-Scale=2
-Radius=15
-Thickness=4.2
-Outline=1.4
+; Scale multiplies Radius/Thickness/Outline: 1 = default (~36 px across at 1080p), 1.5 = ~54 px, 2 = ~72 px
+Scale=1
+Radius=14
+Thickness=3
+Outline=1
 Opacity=100
 FillColor=FFFFFF
 ; set FillColorEnd to blend the fill from FillColor to this colour around the ring (e.g. FF3030 -> 40FF60)
@@ -173,9 +173,9 @@ FillColorEnd=FFFFFF
 TrackColor=464646
 Smooth=1
 ; edge crispness: PixelSnap=1 snaps size/position to whole pixels; EdgeSoftness is the anti-aliasing ramp width
-; in px (0 = hard edges, 1 = soft, default 0.7)
+; in px (0 = hard edges, 1 = exact 1 px ramp, default 1)
 PixelSnap=1
-EdgeSoftness=0.7
+EdgeSoftness=1
 [screenfx]
 CRT=1
 CRTStrength=100

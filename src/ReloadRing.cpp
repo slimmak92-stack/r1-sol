@@ -6,6 +6,7 @@
 //     it is eased toward the estimate so it moves smoothly instead of stepping.
 //   * The ring is built from three layers (outline, track, fill). Every edge - rims and the two ends of the
 //     fill arc - gets a narrow anti-aliasing ramp centred on the edge, so it stays smooth without MSAA.
+//   * Small-ring quality: fine ~1.2 px tessellation, whole-pixel thickness, 1 px coverage ramp on every edge.
 //   * Crispness: sizes are snapped to whole pixels and the ring is placed so its edges fall on pixel boundaries
 //     at the four compass points (D3D9 pixel centres sit on integer coordinates, so the centre is an integer
 //     and the radii are n + 0.5). EdgeSoftness sets the width of the AA ramp (0 = hard edges).
@@ -46,11 +47,11 @@ constexpr int kMaxWeaponType = 47;
 
 // ---- config ----------------------------------------------------------------------------------------------
 struct Config {
-    float radius = 15.0f, thickness = 4.2f, outline = 1.4f;   // px at 1080p, before Scale
-    float scale = 2.0f;                                       // overall size multiplier (1 = ~41 px across at 1080p, 2 = ~82 px, 6 = ~247 px)
+    float radius = 14.0f, thickness = 3.0f, outline = 1.0f;   // px at 1080p, before Scale
+    float scale = 1.0f;                                       // overall size multiplier (1 = ~36 px across at 1080p, 2 = ~72 px)
     float opacity = 1.0f;
     DWORD fillStart = 0xFFFFFF, fillEnd = 0xFFFFFF, track = 0x464646;
-    float softness = 0.7f;   // AA ramp width in px (0 = hard, 1 = soft)
+    float softness = 1.0f;   // AA ramp width in px (0 = hard, 1 = exact 1px coverage ramp)
     bool  snap = true;       // snap size and position to the pixel grid
     bool  smooth = true;
 };
@@ -213,7 +214,7 @@ struct Mesh {
         // angular samples: (angle, alpha multiplier, colour position)
         struct S { float ang, mul, t; };
         std::vector<S> smp;
-        const int segs = std::max(2, static_cast<int>(std::ceil(sweep * rOut / 3.0f)));   // ~3 px chords
+        const int segs = std::max(8, static_cast<int>(std::ceil(sweep * rOut / 1.2f)));   // ~1.2 px chords: no visible facets
         if (!full) smp.push_back({ a0 - dh, 0.0f, 0.0f });
         for (int i = 0; i <= segs; ++i) {
             float ang = a0 + sweep * i / segs;
@@ -302,9 +303,9 @@ void SetTest(bool on) { g_test = on; }
 
 void LoadConfig(const char* ini) {
     Config c;
-    c.scale      = ReadFloat(ini, "Scale", c.scale, 0.5f, 8.0f);
-    c.radius     = ReadFloat(ini, "Radius", c.radius, 6.0f, 80.0f);
-    c.thickness  = ReadFloat(ini, "Thickness", c.thickness, 1.0f, 20.0f);
+    c.scale      = ReadFloat(ini, "Scale", c.scale, 0.25f, 8.0f);
+    c.radius     = ReadFloat(ini, "Radius", c.radius, 3.0f, 80.0f);
+    c.thickness  = ReadFloat(ini, "Thickness", c.thickness, 0.5f, 20.0f);
     c.outline    = ReadFloat(ini, "Outline", c.outline, 0.0f, 6.0f);
     c.opacity    = ReadFloat(ini, "Opacity", 100.0f, 5.0f, 100.0f) / 100.0f;
     c.fillStart  = ReadHex(ini, "FillColor", c.fillStart);
