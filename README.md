@@ -23,7 +23,7 @@ cmake --build build --config Release
 - `LightPools` – lamp light pools also fall on large static objects
 - `Crosshair` – custom crosshair drawn on the aim point (EndScene hook). Five styles (cross, dot, circle, cross + dot, T), outline, colours, opacity; the gap can widen with movement speed and kick out when you fire. The stock aim crosshair is hidden by a signature-checked 6-byte patch at 0x58E21E (`HideStock=1`; gta_sa.exe 1.0 US). `[crosshair]` in the ini
 - `ScreenFx` – CRT scanlines + film grain overlay ported from ManhuntHUD (FX.cpp), drawn over the finished frame from the EndScene hook. The grain uses ManhuntHUD's own 64x64 noise texture, embedded in `ScreenFx.cpp` (no txd needed). `[screenfx]` in the ini
-- `ReloadRing` – own implementation: a progress ring on the crosshair while reloading (EndScene hook). Reload length is learned per weapon and the fill is eased; a finished reload pops the ring outward and fades it, a cancelled one just disappears. Look and colours are set in `[reloadring]`
+- `ReloadRing` – own implementation: a progress ring on the crosshair while reloading (EndScene hook). Reload length is learned per weapon and the fill is eased; the ring simply disappears when the reload ends. All edges are anti-aliased. Look and colours are set in `[reloadring]`
 - `Labels` – hooks samp's 3D-label text draw: `{FAFA01}` in a nametag draws samp's hourglass (AFK) glyph, `{FAFA02}` marks the player as typing (chabar draws its own bubble). Needs 0.3DL R1 offsets, signature-checked
 - `RemoveCap` – raises samp's RemoveBuilding list from 1000 to 8192 entries (ported from SOLS.asi). samp 0.3.DL R1 offsets only; code bytes and image size are checked first, otherwise it stays out of the way
 - `CodsmpGuard` – finds other ASIs' unhook-call-rehook `CreateFileA` hooks (the codsmp pattern) and routes them through one gate so two threads cannot corrupt each other's patch
@@ -169,9 +169,6 @@ FillColor=FFFFFF
 ; set FillColorEnd to blend the fill from FillColor to this colour around the ring (e.g. FF3030 -> 40FF60)
 FillColorEnd=FFFFFF
 TrackColor=464646
-FlashColor=FFFFFF
-CenterDot=1
-Flash=1
 Smooth=1
 [screenfx]
 CRT=1

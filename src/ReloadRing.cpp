@@ -4,10 +4,9 @@
 //   * Progress is a time estimate: reload length is learned per weapon (moving average of what we measured),
 //     seeded from the weapon's own timer. The ring never completes before the game says the reload is over;
 //     it is eased toward the estimate so it moves smoothly instead of stepping.
-//   * The ring is one triangle strip per layer (outline, track, fill) with a 1 px feathered rim for
-//     anti-aliasing; the fill can blend between two colours around the circle.
-//   * On a finished reload the ring pops outward and fades (FlashColor). A cancelled reload (weapon switch,
-//     death) just disappears.
+//   * The ring is built from three layers (outline, track, fill). Every edge - rims and the two ends of the
+//     fill arc - gets a 1 px anti-aliasing ramp centred on the edge, so it stays smooth without MSAA.
+//   * When a reload ends the ring simply disappears (no finishing effect).
 #include "ReloadRing.h"
 
 #include <windows.h>
@@ -46,8 +45,8 @@ constexpr int kMaxWeaponType = 47;
 struct Config {
     float radius = 15.0f, thickness = 4.2f, outline = 1.4f;   // px at 1080p
     float opacity = 1.0f;
-    DWORD fillStart = 0xFFFFFF, fillEnd = 0xFFFFFF, track = 0x464646, flashColor = 0xFFFFFF;
-    bool  centerDot = true, flash = true, smooth = true;
+    DWORD fillStart = 0xFFFFFF, fillEnd = 0xFFFFFF, track = 0x464646;
+    bool  smooth = true;
 };
 Config g_cfg;
 bool   g_test = false;
@@ -134,11 +133,10 @@ struct Tracker {
     uint32_t lastFrameMs = 0;
     uint32_t learned[game::kMaxWeaponType] = {};   // measured full reload length per weapon (ms)
 
-    // returns true on the frame a reload just finished normally
-    bool Update(const Reload& r, uint32_t now, bool alive) {
+    // Advances the progress model and learns the reload length when a reload finishes normally.
+    void Update(const Reload& r, uint32_t now, bool alive) {
         const uint32_t dtMs = lastFrameMs && now > lastFrameMs ? now - lastFrameMs : 16;
         lastFrameMs = now;
-        bool finished = false;
 
         if (r.active) {
             if (!on || r.type != type) {
@@ -158,7 +156,7 @@ struct Tracker {
         } else if (on) {
             const uint32_t took = now - startMs;
             // finished normally = still alive, same weapon still selected, and it took a plausible time
-            finished = alive && r.curType == type && took > 150 && took < 10000;
+            const bool finished = alive && r.curType == type && took > 150 && took < 10000;
             if (finished) {
                 // learn: average with the previous measurement so one hitch doesn't skew it; ignore outliers
                 const uint32_t old = learned[type];
@@ -167,7 +165,6 @@ struct Tracker {
             }
             on = false; shown = 0.0f; target = 0.0f;
         }
-        return finished;
     }
 };
 
@@ -188,41 +185,50 @@ struct Mesh {
     std::vector<Vtx> v;
     float cx = 0, cy = 0;
 
-    void Quad(float a0, float a1, float rA, float rB, DWORD cA0, DWORD cB0, DWORD cA1, DWORD cB1) {
-        const float c0 = std::cos(a0), s0 = std::sin(a0), c1 = std::cos(a1), s1 = std::sin(a1);
-        const Vtx p0{cx + c0 * rA, cy + s0 * rA, 0, 1, cA0}, q0{cx + c0 * rB, cy + s0 * rB, 0, 1, cB0};
-        const Vtx p1{cx + c1 * rA, cy + s1 * rA, 0, 1, cA1}, q1{cx + c1 * rB, cy + s1 * rB, 0, 1, cB1};
-        v.insert(v.end(), { p0, q0, q1, p0, q1, p1 });
+    // One band of the arc between two angles: radii r0..r1, with a per-vertex alpha at each of the four corners.
+    void Band(float a0, float a1, float r0, float r1, DWORD c00, DWORD c01, DWORD c10, DWORD c11) {
+        const float co0 = std::cos(a0), si0 = std::sin(a0), co1 = std::cos(a1), si1 = std::sin(a1);
+        const Vtx p00{cx + co0 * r0, cy + si0 * r0, 0, 1, c00}, p01{cx + co0 * r1, cy + si0 * r1, 0, 1, c01};
+        const Vtx p10{cx + co1 * r0, cy + si1 * r0, 0, 1, c10}, p11{cx + co1 * r1, cy + si1 * r1, 0, 1, c11};
+        v.insert(v.end(), { p00, p01, p11, p00, p11, p10 });
     }
 
-    // Arc from angle a0 over `sweep` radians, between radii rIn..rOut, with feathered rims.
+    // Arc from angle a0 over `sweep` radians between radii rIn..rOut. `aa` is the width (px) of the
+    // anti-aliasing ramp; it is centred on every edge, so the arc keeps its configured size.
     // colour(t) gives the RGB at fraction t (0..1) of the FULL circle; alpha is applied here.
     template <typename F>
-    void Arc(float a0, float sweep, float rIn, float rOut, float feather, float alpha, F colour) {
+    void Arc(float a0, float sweep, float rIn, float rOut, float aa, float alpha, F colour) {
         if (sweep <= 0.0f) return;
-        const int segs = std::max(2, static_cast<int>(std::ceil(sweep * rOut / 3.0f)));   // ~3 px chords
-        for (int i = 0; i < segs; ++i) {
-            const float s0 = sweep * i / segs, s1 = sweep * (i + 1) / segs;
-            const DWORD k0 = colour(s0 / kTau), k1 = colour(s1 / kTau);
-            const DWORD in0 = WithAlpha(k0, alpha), in1 = WithAlpha(k1, alpha);
-            const DWORD cl0 = WithAlpha(k0, 0.0f), cl1 = WithAlpha(k1, 0.0f);
-            Quad(a0 + s0, a0 + s1, rIn, rOut, in0, in0, in1, in1);
-            if (feather > 0.0f) {
-                Quad(a0 + s0, a0 + s1, rIn - feather, rIn, cl0, in0, cl1, in1);
-                Quad(a0 + s0, a0 + s1, rOut, rOut + feather, in0, cl0, in1, cl1);
-            }
-        }
-    }
+        const bool full = sweep >= kTau - 1e-3f;
+        const float h = std::min(aa * 0.5f, (rOut - rIn) * 0.5f);              // half ramp, radial
+        const float rMid = 0.5f * (rIn + rOut);
+        const float dh = full ? 0.0f : std::min(aa * 0.5f / rMid, sweep * 0.25f);  // half ramp, angular (the two ends)
 
-    void Disc(float r, float feather, DWORD rgb, float alpha) {
-        constexpr int kSeg = 28;
-        const DWORD c = WithAlpha(rgb, alpha), clear = WithAlpha(rgb, 0.0f);
-        for (int i = 0; i < kSeg; ++i) {
-            const float a0 = kTau * i / kSeg, a1 = kTau * (i + 1) / kSeg;
-            v.push_back({cx, cy, 0, 1, c});
-            v.push_back({cx + std::cos(a0) * r, cy + std::sin(a0) * r, 0, 1, c});
-            v.push_back({cx + std::cos(a1) * r, cy + std::sin(a1) * r, 0, 1, c});
-            if (feather > 0.0f) Quad(a0, a1, r, r + feather, c, clear, c, clear);
+        // angular samples: (angle, alpha multiplier, colour position)
+        struct S { float ang, mul, t; };
+        std::vector<S> smp;
+        const int segs = std::max(2, static_cast<int>(std::ceil(sweep * rOut / 3.0f)));   // ~3 px chords
+        if (!full) smp.push_back({ a0 - dh, 0.0f, 0.0f });
+        for (int i = 0; i <= segs; ++i) {
+            float ang = a0 + sweep * i / segs;
+            if (!full && i == 0)    ang = a0 + dh;
+            if (!full && i == segs) ang = a0 + sweep - dh;
+            smp.push_back({ ang, 1.0f, sweep * i / segs / kTau });
+        }
+        if (!full) smp.push_back({ a0 + sweep + dh, 0.0f, sweep / kTau });
+
+        const float rad[4]  = { rIn - h, rIn + h, rOut - h, rOut + h };
+        const float band[4] = { 0.0f, 1.0f, 1.0f, 0.0f };
+        for (size_t i = 0; i + 1 < smp.size(); ++i) {
+            const S& p = smp[i]; const S& q = smp[i + 1];
+            const DWORD kp = colour(p.t), kq = colour(q.t);
+            for (int b = 0; b < 3; ++b) {
+                if (rad[b + 1] - rad[b] <= 0.0f) continue;
+                v.reserve(v.size() + 6);
+                Band(p.ang, q.ang, rad[b], rad[b + 1],
+                     WithAlpha(kp, alpha * band[b] * p.mul),     WithAlpha(kp, alpha * band[b + 1] * p.mul),
+                     WithAlpha(kq, alpha * band[b] * q.mul),     WithAlpha(kq, alpha * band[b + 1] * q.mul));
+            }
         }
     }
 };
@@ -268,8 +274,6 @@ void Submit(IDirect3DDevice9* dev, const std::vector<Vtx>& verts) {
 
 // ---- state ----------------------------------------------------------------------------------------------
 Tracker  g_track;
-uint32_t g_flashStart = 0;
-constexpr uint32_t kFlashMs = 260;
 
 void LogWeaponOnce(uintptr_t ped, const Reload& r) {
     static int lastKey = -1, lines = 0;
@@ -299,9 +303,6 @@ void LoadConfig(const char* ini) {
     c.fillStart  = ReadHex(ini, "FillColor", c.fillStart);
     c.fillEnd    = ReadHex(ini, "FillColorEnd", c.fillStart);   // same as start unless set
     c.track      = ReadHex(ini, "TrackColor", c.track);
-    c.flashColor = ReadHex(ini, "FlashColor", c.flashColor);
-    c.centerDot  = GetPrivateProfileIntA("reloadring", "CenterDot", 1, ini) != 0;
-    c.flash      = GetPrivateProfileIntA("reloadring", "Flash", 1, ini) != 0;
     c.smooth     = GetPrivateProfileIntA("reloadring", "Smooth", 1, ini) != 0;
     g_cfg = c;
 }
@@ -312,15 +313,11 @@ void Draw(IDirect3DDevice9* dev) {
 
     Reload r;
     float shown = 0.0f;
-    bool finished = false;
 
     if (g_test) {   // looping fake reload, no game reads
         const uint32_t t = GetTickCount() % 3200;
         r.active = t < 2600;
         shown = r.active ? static_cast<float>(t) / 2600.0f : 0.0f;
-        static bool wasOn = false;
-        finished = wasOn && !r.active;
-        wasOn = r.active;
     } else {
         uintptr_t ped = 0;
         static bool noPedLogged = false;
@@ -331,43 +328,28 @@ void Draw(IDirect3DDevice9* dev) {
         LogWeaponOnce(ped, r);
         float hp = 0;
         const bool alive = Peek(ped + game::kPedHealth, hp) && hp > 0.0f;
-        finished = g_track.Update(r, now, alive);
+        g_track.Update(r, now, alive);
         shown = g_track.shown;
     }
-
-    if (finished && g_cfg.flash) g_flashStart = now;
-    const bool flashing = g_cfg.flash && g_flashStart && now - g_flashStart < kFlashMs;
-    if (!r.active && !flashing) return;
+    if (!r.active) return;
 
     D3DVIEWPORT9 vp{};
     if (FAILED(dev->GetViewport(&vp)) || !vp.Width || !vp.Height) return;
 
     const float scale = vp.Height / 1080.0f, px = scale < 1.0f ? 1.0f : scale;
     const float rIn = g_cfg.radius * scale, rOut = rIn + g_cfg.thickness * px;
-    const float edge = g_cfg.outline * px, feather = 1.0f * px;
+    const float edge = g_cfg.outline * px, aa = 1.0f * px;
 
     Mesh m;
     Centre(vp, m.cx, m.cy);
     m.v.reserve(4096);
 
-    if (r.active) {
-        const float a = g_cfg.opacity;
-        // black outline, dark track, then the coloured fill
-        if (edge > 0.0f) m.Arc(kTop, kTau, rIn - edge, rOut + edge, feather, a, [](float) { return DWORD(0x000000); });
-        m.Arc(kTop, kTau, rIn, rOut, 0.0f, a, [](float) { return g_cfg.track; });
-        m.Arc(kTop, kTau * Clamp(shown, 0.0f, 1.0f), rIn, rOut, 0.0f, a,
-              [](float t) { return Mix(g_cfg.fillStart, g_cfg.fillEnd, Clamp(t, 0.0f, 1.0f)); });
-        if (g_cfg.centerDot) {
-            m.Disc(3.2f * px, feather, 0x000000, a);
-            m.Disc(1.8f * px, 0.0f, g_cfg.fillStart, a);
-        }
-    } else {
-        // completion pop: ring grows a little and fades out
-        const float t = Clamp(float(now - g_flashStart) / kFlashMs, 0.0f, 1.0f);
-        const float grow = 7.0f * px * (1.0f - (1.0f - t) * (1.0f - t));
-        const float alpha = g_cfg.opacity * (1.0f - t);
-        m.Arc(kTop, kTau, rIn + grow, rOut + grow, feather, alpha, [](float) { return g_cfg.flashColor; });
-    }
+    const float a = g_cfg.opacity;
+    // black outline, dark track, then the coloured fill; each layer anti-aliases its own edges
+    if (edge > 0.0f) m.Arc(kTop, kTau, rIn - edge, rOut + edge, aa, a, [](float) { return DWORD(0x000000); });
+    m.Arc(kTop, kTau, rIn, rOut, aa, a, [](float) { return g_cfg.track; });
+    m.Arc(kTop, kTau * Clamp(shown, 0.0f, 1.0f), rIn, rOut, aa, a,
+          [](float t) { return Mix(g_cfg.fillStart, g_cfg.fillEnd, Clamp(t, 0.0f, 1.0f)); });
     Submit(dev, m.v);
 }
 
