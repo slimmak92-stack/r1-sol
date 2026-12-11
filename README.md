@@ -173,9 +173,9 @@ FillColorEnd=FFFFFF
 TrackColor=464646
 Smooth=1
 ; edge crispness: PixelSnap=1 snaps size/position to whole pixels; EdgeSoftness is the anti-aliasing ramp width
-; in px (0 = hard edges, 1 = exact 1 px ramp, default 1)
-PixelSnap=1
-EdgeSoftness=1
+; in px (0 = hard edges, default 1.25). The outline is a soft dark halo.
+PixelSnap=0
+EdgeSoftness=1.25
 [screenfx]
 CRT=1
 CRTStrength=100

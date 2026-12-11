@@ -51,8 +51,8 @@ struct Config {
     float scale = 1.0f;                                       // overall size multiplier (1 = ~36 px across at 1080p, 2 = ~72 px)
     float opacity = 1.0f;
     DWORD fillStart = 0xFFFFFF, fillEnd = 0xFFFFFF, track = 0x464646;
-    float softness = 1.0f;   // AA ramp width in px (0 = hard, 1 = exact 1px coverage ramp)
-    bool  snap = true;       // snap size and position to the pixel grid
+    float softness = 1.25f;  // AA ramp width in px (0 = hard, ~1.25 = clean on diagonals)
+    bool  snap = false;      // snap size and position to the pixel grid (crisper axis edges, but uneven ring weight)
     bool  smooth = true;
 };
 Config g_cfg;
@@ -157,7 +157,7 @@ struct Tracker {
             const float f = float(now - startMs) / float(expectMs);
             target = Clamp(f, 0.0f, 0.97f);   // never "done" until the game says so
             if (target > shown) {
-                const float a = g_cfg.smooth ? Clamp(dtMs * 0.014f, 0.0f, 1.0f) : 1.0f;
+                const float a = g_cfg.smooth ? 1.0f - std::exp(-float(dtMs) / 45.0f) : 1.0f;   // frame-rate independent
                 shown += (target - shown) * a;
             }
         } else if (on) {
@@ -313,7 +313,7 @@ void LoadConfig(const char* ini) {
     c.track      = ReadHex(ini, "TrackColor", c.track);
     c.smooth     = GetPrivateProfileIntA("reloadring", "Smooth", 1, ini) != 0;
     c.softness   = ReadFloat(ini, "EdgeSoftness", c.softness, 0.0f, 2.0f);
-    c.snap       = GetPrivateProfileIntA("reloadring", "PixelSnap", 1, ini) != 0;
+    c.snap       = GetPrivateProfileIntA("reloadring", "PixelSnap", 0, ini) != 0;
     g_cfg = c;
 }
 
@@ -365,7 +365,8 @@ void Draw(IDirect3DDevice9* dev) {
 
     const float a = g_cfg.opacity;
     // black outline, dark track, then the coloured fill; each layer anti-aliases its own edges
-    if (edge > 0.0f) m.Arc(kTop, kTau, rIn - edge, rOut + edge, aa, a, [](float) { return DWORD(0x000000); });
+    // outline is a soft dark halo (feathered over ~2 px) so the ring reads on any background without a stair-stepped line
+    if (edge > 0.0f) m.Arc(kTop, kTau, rIn - edge, rOut + edge, std::max(aa, 2.0f * px), a * 0.65f, [](float) { return DWORD(0x000000); });
     m.Arc(kTop, kTau, rIn, rOut, aa, a, [](float) { return g_cfg.track; });
     m.Arc(kTop, kTau * Clamp(shown, 0.0f, 1.0f), rIn, rOut, aa, a,
           [](float t) { return Mix(g_cfg.fillStart, g_cfg.fillEnd, Clamp(t, 0.0f, 1.0f)); });
