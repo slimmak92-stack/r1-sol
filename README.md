@@ -36,7 +36,6 @@ cmake --build build --config Release
 - `StockGuards` – crash guards for stock-game faults, ported from SOLS.asi: all 128 scripted-task records busy, a ped model with a data-less collision model, a ped hit-collision model with missing spheres, an effect emitter without a texture, a ped with no animation nodes. Each is signature-checked (GTA SA 1.0 US) and switchable under `[stockguards]`
 - `AddonFix` – samp.dll 0.3.DL R1 only: corrects the return address another mod's hook of samp's empty-car check stores (a crash when someone leaves a car near you). Watched from the monitor thread until the check is hooked
 - `BulletTraces` – Vice City smoke trails behind bullets, a raw-address port of VC-IIIBulletTraces 1.0 (no plugin-sdk, no RenderWare calls). Replaces `CBulletTraces::AddTrace` (0x726AF0 and 0x723750) and draws after the call at 0x726AD0, exactly the points the original plugin patches; same per-weapon life/visibility, pool logic and growing/fading prism. The prism is drawn through the game's D3D9 device in one indexed draw; every state it touches (render, stage 0, sampler 0, FVF/declaration, shaders, stream 0, indices, world matrix) is saved and restored. The smoke texture is read from `models\VCBulletTrails.txd` if it exists, otherwise from a copy embedded in the ASI (`VCSmokeTexture.h`), so the TXD is optional. Own shots are skipped in first-person/sniper/rocket cameras while you stand still. Signature-checked: if 0x726AD0 is not a call into the exe, the stock traces stay. Faults switch it off for the session. `[bullettraces]` in the ini
-- `OwnHud` – your own health bar, nametag and chat bubble (SA-MP draws none of them for yourself). The bar reuses the ring-style bar of main.cpp with the same drain trail. The chat bubble watches `SAMP\chatlog.txt` (new lines only, every 250 ms) for `<your name> says: ...` / `<your name> shouts: ...`, draws the text over your head (white, black shadow, wraps, fades out; a shout starts with `> shouts:`). Text is drawn with GDI into a D3D texture, no D3DX. Your name is `[ownhud] Name=` or SA-MP's saved name (registry `HKCU\Software\SAMP\PlayerName`). `[ownhud]` in the ini; the line parser is checked natively by `tools/ownchat_selftest.cpp`
 - `GameSites.h` / `IniParse.h` – shared address helpers and pure ini parsers (`tools/iniparse_selftest.cpp` checks the parsers natively)
 - `spike_abi.h` / `gta_min.h` – `SafeRead` / `SafeCopy` helpers and the few GTA SA 1.0 US structs used
 
@@ -56,7 +55,6 @@ ReloadRing=1
 Crosshair=1
 ScreenFx=1
 BulletTraces=1
-OwnHud=1
 Dirt=1
 Labels=1
 RemoveCap=1
@@ -142,24 +140,6 @@ EdgeSoftness=1.25
 Count=256
 Thickness=1.0
 Txd=models\VCBulletTrails.txd
-[ownhud]
-; each part can be turned off: Nametag / HealthBar / ChatBubble
-Nametag=1
-HealthBar=1
-ChatBubble=1
-; Name = your character name as it appears in chat lines ('_' and ' ' count the same). Empty = SA-MP's saved name
-Name=
-; chat words: "<Name> says: text" / "<Name> shouts: text"
-SayWord=says
-ShoutWord=shouts
-; seconds a bubble stays at least (long texts stay longer), wrap width px, text size px, font
-BubbleSeconds=5
-BubbleWidth=300
-FontSize=13
-Font=Arial
-; nudge nametag + bubble (px)
-OffsetX=0
-OffsetY=0
 [screenfx]
 CRT=1
 CRTStrength=100
