@@ -30,7 +30,8 @@ namespace {
 constexpr uintptr_t kFnAddTrace   = 0x726AF0;   // CBulletTraces::AddTrace(CVector*, CVector*, int weaponType, CEntity*), cdecl
 constexpr uintptr_t kFnRender     = 0x723C10;   // CBulletTraces::Render(), cdecl
 
-constexpr uintptr_t kRwRenderStateSet = 0x7FC2D0;
+constexpr uintptr_t kRwRenderStateSet = 0x7FC2D0, kRwRenderStateGet = 0x7FC320;
+constexpr uintptr_t kTheCamera = 0xB6F028;      // CCamera; CPlaceable::m_matrix pointer at +0x14 -> CMatrix {right, top @0x10, at @0x20, pos @0x30}
 constexpr uintptr_t kRwIm3DTransform  = 0x7EF450;
 constexpr uintptr_t kRwIm3DRenderIdx  = 0x7EF550;
 constexpr uintptr_t kRwIm3DEnd        = 0x7EF520;
@@ -45,8 +46,9 @@ constexpr int kPedVehicle = 0x58C, kPhysMoveSpeed = 0x44;
 
 // RenderWare enum values (rwplcore.h)
 enum : uint32_t {
-    rwRS_TEXTURERASTER = 1, rwRS_TEXTUREADDRESS = 2, rwRS_ZWRITEENABLE = 8, rwRS_SRCBLEND = 10, rwRS_DESTBLEND = 11,
-    rwRS_VERTEXALPHAENABLE = 12, rwRS_CULLMODE = 20,
+    rwRS_TEXTURERASTER = 1, rwRS_TEXTUREADDRESS = 2, rwRS_ZTESTENABLE = 6, rwRS_ZWRITEENABLE = 8, rwRS_TEXTUREFILTER = 9,
+    rwRS_SRCBLEND = 10, rwRS_DESTBLEND = 11, rwRS_VERTEXALPHAENABLE = 12, rwRS_FOGENABLE = 14, rwRS_CULLMODE = 20,
+    rwFILTER_LINEAR = 2,
     rwBLEND_SRCALPHA = 5, rwBLEND_INVSRCALPHA = 6,
     rwCULL_NONE = 1, rwCULL_BACK = 2, rwTEXADDR_WRAP = 1,
     rwPRIM_TRILIST = 3, rwIM3D_VERTEXUV = 1,
@@ -61,6 +63,7 @@ using RenderStateSet_t = void (__cdecl*)(uint32_t state, uint32_t value);
 using Im3DTransform_t  = void* (__cdecl*)(Im3DVertex*, uint32_t, void*, uint32_t);
 using Im3DRenderIdx_t  = int (__cdecl*)(int primType, uint16_t* indices, int numIndices);
 using Im3DEnd_t        = int (__cdecl*)();
+using RenderStateGet_t = void (__cdecl*)(uint32_t state, void* out);
 using TextureRead_t    = void* (__cdecl*)(const char* name, const char* mask);
 using GetDict_t        = void* (__cdecl*)();
 using SetDict_t        = void* (__cdecl*)(void*);
@@ -224,7 +227,31 @@ void BuildIndices() {
     g_indicesBuilt = true;
 }
 
+// Camera position + forward vector (from TheCamera's matrix). false = not available this frame.
+bool CamBasis(Vec3& pos, Vec3& fwd) {
+    uintptr_t m = 0;
+    if (!Peek(kTheCamera + 0x14, m) || !m) return false;
+    return Peek(m + 0x30, pos) && Peek(m + 0x20, fwd);
+}
+float DotCam(const Vec3& p, const Vec3& cp, const Vec3& cf) {
+    return (p.x - cp.x) * cf.x + (p.y - cp.y) * cf.y + (p.z - cp.z) * cf.z;
+}
+// Cut the segment at the camera near plane (like the VC original). The muzzle end of a trail sits right at / behind the
+// camera, and a RenderWare Im3D triangle with a vertex behind the camera is drawn as garbage or dropped whole -- that is
+// what made the trails vanish and the screen speckle. false = whole segment is behind the camera.
+bool ClipToCamera(Vec3& a, Vec3& b) {
+    Vec3 cp{}, cf{};
+    if (!CamBasis(cp, cf)) return true;
+    const float sa = DotCam(a, cp, cf) - 0.7f, sb = DotCam(b, cp, cf) - 0.7f;
+    if (sa < 0.0f && sb < 0.0f) return false;
+    if (sa < 0.0f) { const float k = -sa / (sb - sa); a = { a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k }; }
+    else if (sb < 0.0f) { const float k = -sb / (sa - sb); b = { b.x + (a.x - b.x) * k, b.y + (a.y - b.y) * k, b.z + (a.z - b.z) * k }; }
+    return true;
+}
+
 void DrawTrace(const Trace& t, uint32_t now) {
+    Vec3 A = t.a, B = t.b;
+    if (!ClipToCamera(A, B)) return;
     const float age = static_cast<float>(now - t.created);
     const float life = static_cast<float>(t.life);
     const float k = std::min(1.0f, std::max(0.0f, age / life));
@@ -232,16 +259,16 @@ void DrawTrace(const Trace& t, uint32_t now) {
     const float alphaF = static_cast<float>(t.visibility) * (1.0f - k);   // and fades away
     const uint32_t alpha = static_cast<uint32_t>(std::min(255.0f, std::max(0.0f, alphaF)));
 
-    const float dx = t.b.x - t.a.x, dy = t.b.y - t.a.y, dz = t.b.z - t.a.z;
+    const float dx = B.x - A.x, dy = B.y - A.y, dz = B.z - A.z;
     if (dx * dx + dy * dy + dz * dz < 1e-4f) return;
     const float xy = std::sqrt(dx * dx + dy * dy);
     const float px = xy > 1e-4f ? dy / xy * th : th, py = xy > 1e-4f ? -dx / xy * th : 0.0f;   // horizontal side offset
 
     const Vec3 ring[kRings] = {
-        t.a,
-        { (7.0f * t.a.x + t.b.x) / 8, (7.0f * t.a.y + t.b.y) / 8, (7.0f * t.a.z + t.b.z) / 8 },
-        { (7.0f * t.b.x + t.a.x) / 8, (7.0f * t.b.y + t.a.y) / 8, (7.0f * t.b.z + t.a.z) / 8 },
-        t.b,
+        A,
+        { (7.0f * A.x + B.x) / 8, (7.0f * A.y + B.y) / 8, (7.0f * A.z + B.z) / 8 },
+        { (7.0f * B.x + A.x) / 8, (7.0f * B.y + A.y) / 8, (7.0f * B.z + A.z) / 8 },
+        B,
     };
     const uint32_t ringAlpha[kRings] = { 0, alpha, alpha, 0 };           // both ends fade to nothing
     const float ringV[kRings] = { 0.0f, 2.0f, 12.0f, 14.0f };           // smoke texture tiles along the trail
@@ -285,9 +312,20 @@ void __cdecl HookRender() {
     if (!g_indicesBuilt) BuildIndices();
 
     const auto setRS = reinterpret_cast<RenderStateSet_t>(kRwRenderStateSet);
+    const auto getRS = reinterpret_cast<RenderStateGet_t>(kRwRenderStateGet);
+    // Remember what the game had set and put exactly that back (other overlays draw right after this).
+    static const uint32_t kSaved[] = { rwRS_TEXTURERASTER, rwRS_TEXTUREADDRESS, rwRS_ZTESTENABLE, rwRS_ZWRITEENABLE, rwRS_TEXTUREFILTER,
+                                       rwRS_SRCBLEND, rwRS_DESTBLEND, rwRS_VERTEXALPHAENABLE, rwRS_FOGENABLE };
+    uint32_t saved[sizeof kSaved / sizeof kSaved[0]] = {};
+    for (size_t i = 0; i < sizeof kSaved / sizeof kSaved[0]; ++i) getRS(kSaved[i], &saved[i]);
+
     // Cull mode is NOT changed (turning it off drew the back faces of the whole world as speckle); the fins are double sided
     // through the index list instead.
+    setRS(rwRS_ZTESTENABLE, 1);
     setRS(rwRS_ZWRITEENABLE, 0);
+    setRS(rwRS_FOGENABLE, 0);
+    setRS(rwRS_TEXTUREADDRESS, rwTEXADDR_WRAP);     // the smoke texture tiles along the trail (V goes up to 14)
+    setRS(rwRS_TEXTUREFILTER, rwFILTER_LINEAR);
     setRS(rwRS_VERTEXALPHAENABLE, 1);
     setRS(rwRS_SRCBLEND, rwBLEND_SRCALPHA);
     setRS(rwRS_DESTBLEND, rwBLEND_INVSRCALPHA);
@@ -296,10 +334,7 @@ void __cdecl HookRender() {
     for (int i = 0; i < n; ++i)
         if (g_traces[i].inUse) DrawTrace(g_traces[i], now);
 
-    setRS(rwRS_TEXTURERASTER, 0);
-    setRS(rwRS_ZWRITEENABLE, 1);
-    setRS(rwRS_SRCBLEND, rwBLEND_SRCALPHA);
-    setRS(rwRS_DESTBLEND, rwBLEND_INVSRCALPHA);
+    for (size_t i = 0; i < sizeof kSaved / sizeof kSaved[0]; ++i) setRS(kSaved[i], saved[i]);
 }
 
 }  // namespace
