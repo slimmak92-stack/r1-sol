@@ -41,6 +41,7 @@ cmake --build build --config Release
 - `Backstab` (no knife stealth kill for you), `DriverFire` (the driver's own drive-by shots are blocked), `Unbreakable` (listed model ids can't break; `[unbreakable] Models=`): off by default
 - `EmptyGun` – keeps your empty guns selectable. Needs the CPed/CWeapon layout of your build in `[emptygun]` (no defaults, see below); stays off until every value is set
 - `Space` – ray-traced acoustic estimator ported from SOLS.asi `acoustics/Space.cpp` (off by default, `[modules] Space=1`). It traces the game's collision from the listener to each sound source and produces occlusion gains (3 bands), echo taps, around-the-corner routes and a room reverb estimate. It plays NO sound: it is the analysis half only. A mixer of yours must call `acoustics::SpaceRun` from the game thread and read `SpaceDirect` / `SpaceTaps` / `SpaceRoutes` / `SpaceRoom`. Needs three game values in `[space]`, see below
+- `BulletTraces` – Vice City style smoke trails behind bullets, ported from BulletTrails.cpp (plugin-sdk) to raw addresses. Replaces the game's `CBulletTraces::AddTrace` (0x726AF0) and `CBulletTraces::Render` (0x723C10) with inline hooks and draws each trace as a 4-fin smoke prism through RenderWare immediate mode, so it is depth-tested with the world. Needs `models\VCBulletTrails.txd` (in `assets/`) next to the game; without it the trail is drawn untextured. The trail is skipped for your own shots in first-person/sniper/rocket camera modes while you stand still. `[bullettraces]` in the ini
 - `GameSites.h` / `IniParse.h` – shared address helpers and pure ini parsers (`tools/iniparse_selftest.cpp` checks the parsers natively)
 - `spike_abi.h` / `gta_min.h` – `SafeRead` / `SafeCopy` helpers and the few GTA SA 1.0 US structs used
 
@@ -60,6 +61,7 @@ LightPools=1
 ReloadRing=1
 Crosshair=1
 ScreenFx=1
+BulletTraces=1
 Dirt=1
 Labels=1
 RemoveCap=1
@@ -176,6 +178,12 @@ Smooth=1
 ; in px (0 = hard edges, default 1.25). The outline is a soft dark halo.
 PixelSnap=0
 EdgeSoftness=1.25
+[bullettraces]
+; Count = trace pool size, 1..256 (16 is cheaper). Thickness = radius (m) the trail spreads to over its life.
+; Txd = path of VCBulletTrails.txd, relative to the game folder (needs the "smoketrail" texture)
+Count=256
+Thickness=1.0
+Txd=models\VCBulletTrails.txd
 [screenfx]
 CRT=1
 CRTStrength=100

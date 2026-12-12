@@ -26,6 +26,7 @@
 #include "ReloadRing.h"
 #include "Crosshair.h"
 #include "ScreenFx.h"
+#include "BulletTraces.h"
 #include "Labels.h"
 #include "RemoveCap.h"
 #include "ChatLogs.h"
@@ -164,7 +165,7 @@ bool g_bubbleAll = false;
 float g_bubbleY = kBubbleY, g_bubbleX = kBubbleX;
 float g_barX = 0.0f, g_barY = 0.0f; // nudge the whole health bar (px at close range)
 struct Modules {
-    bool early = true, fps = true, damage = true, light = true, ring = true, cross = true, dirt = true, labels = true, screenfx = true;
+    bool early = true, fps = true, damage = true, light = true, ring = true, cross = true, dirt = true, labels = true, screenfx = true, bullettraces = true;
     bool rbcap = true, codsmp = true, watchdog = true, chatlogs = false;   // ported from SOLS.asi
     bool clientfixes = true, alphafix = true, leanboost = false;           // ported from SOLS.asi
     bool stockguards = true, addonfix = true;                              // ported from SOLS.asi: crash guards for stock-game and samp.dll faults
@@ -194,6 +195,7 @@ void LoadIni() {
     g_mod.ring = GetPrivateProfileIntA("modules", "ReloadRing", 1, path) != 0;
     g_mod.cross = GetPrivateProfileIntA("modules", "Crosshair", 1, path) != 0;
     g_mod.screenfx = GetPrivateProfileIntA("modules", "ScreenFx", 1, path) != 0;
+    g_mod.bullettraces = GetPrivateProfileIntA("modules", "BulletTraces", 1, path) != 0;
     g_mod.labels = GetPrivateProfileIntA("modules", "Labels", 1, path) != 0;
     g_mod.rbcap = GetPrivateProfileIntA("modules", "RemoveCap", 1, path) != 0;
     g_mod.codsmp = GetPrivateProfileIntA("modules", "CodsmpGuard", 1, path) != 0;
@@ -298,6 +300,7 @@ void LoadIni() {
     g_testDraw = GetPrivateProfileIntA("debug", "TestDraw", 0, path) != 0;
     reloadring::LoadConfig(path);
     crosshair::LoadConfig(path);
+    bullettraces::LoadConfig(path);
     g_bubbleY = (float)(int)GetPrivateProfileIntA("bubble", "OffsetY", (int)kBubbleY, path);
     g_bubbleX = (float)(int)GetPrivateProfileIntA("bubble", "OffsetX", (int)kBubbleX, path);
     g_barX = (float)(int)GetPrivateProfileIntA("bar", "OffsetX", 0, path);
@@ -810,6 +813,7 @@ DWORD WINAPI InitThread(LPVOID) {
     reloadring::SetTest(g_testDraw);
     crosshair::SetTest(g_testDraw);
     if (g_mod.cross) crosshair::Install(&LogLine);
+    if (g_mod.bullettraces) bullettraces::Install(&LogLine);
     reloadring::SetLog(&LogLine);
     if (g_mod.ring || g_mod.cross || g_mod.watchdog) {
         IDirect3DDevice9* dev = GetDevice();

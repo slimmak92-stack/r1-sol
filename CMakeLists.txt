@@ -58,6 +58,7 @@ add_library(chabar SHARED
     src/EmptyGun.cpp
     src/AddonFix.cpp
     src/Space.cpp
+    src/BulletTraces.cpp
     ${MINHOOK_SOURCES}
 )
 
