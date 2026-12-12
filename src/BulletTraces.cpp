@@ -427,7 +427,9 @@ void __cdecl HookRender() {
     const auto setRS = reinterpret_cast<RenderStateSet_t>(kRwRenderStateSet);
     const auto getRS = reinterpret_cast<RenderStateGet_t>(kRwRenderStateGet);
     // Remember what the game had set and put exactly that back (the HUD / minimap draw right after this).
-    static const uint32_t kSaved[] = { rwRS_TEXTURERASTER, rwRS_TEXTUREADDRESS, rwRS_ZTESTENABLE, rwRS_ZWRITEENABLE, rwRS_TEXTUREFILTER,
+    // Only plain on/off and blend states are saved: RwRenderStateGet of TEXTUREADDRESS / TEXTUREFILTER is lossy (the game sets U and V
+    // apart), and writing that value back broke other sprites (snow streaks across the whole screen).
+    static const uint32_t kSaved[] = { rwRS_TEXTURERASTER, rwRS_ZTESTENABLE, rwRS_ZWRITEENABLE,
                                        rwRS_SRCBLEND, rwRS_DESTBLEND, rwRS_VERTEXALPHAENABLE, rwRS_FOGENABLE };
     uint32_t saved[sizeof kSaved / sizeof kSaved[0]] = {};
     for (size_t i = 0; i < sizeof kSaved / sizeof kSaved[0]; ++i) getRS(kSaved[i], &saved[i]);
@@ -436,8 +438,6 @@ void __cdecl HookRender() {
     setRS(rwRS_ZTESTENABLE, 1);
     setRS(rwRS_ZWRITEENABLE, 0);
     setRS(rwRS_FOGENABLE, 0);
-    setRS(rwRS_TEXTUREADDRESS, rwTEXADDR_WRAP);
-    setRS(rwRS_TEXTUREFILTER, rwFILTER_LINEAR);
     setRS(rwRS_VERTEXALPHAENABLE, 1);
     setRS(rwRS_SRCBLEND, rwBLEND_SRCALPHA);
     setRS(rwRS_DESTBLEND, rwBLEND_INVSRCALPHA);
