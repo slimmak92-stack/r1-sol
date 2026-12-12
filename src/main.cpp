@@ -27,6 +27,7 @@
 #include "Crosshair.h"
 #include "ScreenFx.h"
 #include "BulletTraces.h"
+#include "OwnHud.h"
 #include "Labels.h"
 #include "RemoveCap.h"
 #include "ChatLogs.h"
@@ -157,7 +158,7 @@ bool g_bubbleAll = false;
 float g_bubbleY = kBubbleY, g_bubbleX = kBubbleX;
 float g_barX = 0.0f, g_barY = 0.0f; // nudge the whole health bar (px at close range)
 struct Modules {
-    bool early = true, fps = true, damage = true, light = true, ring = true, cross = true, dirt = true, labels = true, screenfx = true, bullettraces = true;
+    bool early = true, fps = true, damage = true, light = true, ring = true, cross = true, dirt = true, labels = true, screenfx = true, bullettraces = true, ownhud = true;
     bool rbcap = true, codsmp = true, watchdog = true, chatlogs = false;   // ported from SOLS.asi
     bool clientfixes = true;                                                    // ported from SOLS.asi
     bool stockguards = true, addonfix = true;                              // ported from SOLS.asi: crash guards for stock-game and samp.dll faults
@@ -183,6 +184,7 @@ void LoadIni() {
     g_mod.cross = GetPrivateProfileIntA("modules", "Crosshair", 1, path) != 0;
     g_mod.screenfx = GetPrivateProfileIntA("modules", "ScreenFx", 1, path) != 0;
     g_mod.bullettraces = GetPrivateProfileIntA("modules", "BulletTraces", 1, path) != 0;
+    g_mod.ownhud = GetPrivateProfileIntA("modules", "OwnHud", 1, path) != 0;
     g_mod.labels = GetPrivateProfileIntA("modules", "Labels", 1, path) != 0;
     g_mod.rbcap = GetPrivateProfileIntA("modules", "RemoveCap", 1, path) != 0;
     g_mod.codsmp = GetPrivateProfileIntA("modules", "CodsmpGuard", 1, path) != 0;
@@ -225,6 +227,8 @@ void LoadIni() {
     reloadring::LoadConfig(path);
     crosshair::LoadConfig(path);
     bullettraces::LoadConfig(path);
+    ownhud::LoadConfig(path);
+    ownhud::SetLog(&LogLine);
     g_bubbleY = (float)(int)GetPrivateProfileIntA("bubble", "OffsetY", (int)kBubbleY, path);
     g_bubbleX = (float)(int)GetPrivateProfileIntA("bubble", "OffsetX", (int)kBubbleX, path);
     g_barX = (float)(int)GetPrivateProfileIntA("bar", "OffsetX", 0, path);
@@ -573,6 +577,65 @@ void __fastcall Hooked_DrawHealthBar(void*, void*, Vec3* pos, float health, floa
     }
 }
 
+// ---- your own health bar / nametag / chat bubble (SA-MP never draws them for yourself) ----
+constexpr uintptr_t kLocalPedPtr = 0xB7CD98;      // CWorld::Players[0].m_pPed
+constexpr int kPedMatrixPtr = 0x14, kPedPlacementPos = 0x04, kPedHealthOff = 0x540, kPedArmourOff = 0x548, kMatrixPos = 0x30;
+constexpr float kOwnHeadUp = 1.1f;                // metres above the ped origin: about where SA-MP puts other players' nametags
+Tracked g_ownTr{};
+bool g_ownDead = false;                           // set if the own-HUD draw ever faults
+
+void DrawOwnHud(IDirect3DDevice9* dev) {
+    uintptr_t ped = 0;
+    if (!SafeRead(reinterpret_cast<const void*>(kLocalPedPtr), ped) || !ped) return;
+    float hp = 0.0f, ar = 0.0f;
+    if (!SafeRead(reinterpret_cast<const void*>(ped + kPedHealthOff), hp) || !SafeRead(reinterpret_cast<const void*>(ped + kPedArmourOff), ar)) return;
+    if (!std::isfinite(hp) || !std::isfinite(ar)) return;
+    Vec3 pos{};
+    uintptr_t m = 0;
+    const bool gotPos = SafeRead(reinterpret_cast<const void*>(ped + kPedMatrixPtr), m) && m
+                            ? SafeRead(reinterpret_cast<const void*>(m + kMatrixPos), pos)
+                            : SafeRead(reinterpret_cast<const void*>(ped + kPedPlacementPos), pos);
+    if (!gotPos || !std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z)) return;
+    hp = std::max(0.0f, std::min(hp, 100.0f));
+    ar = std::max(0.0f, std::min(ar, 100.0f));
+    if (hp <= 0.0f) { g_ownTr = Tracked{}; return; }   // dead: nothing above the head
+
+    Vec3 world{pos.x, pos.y, pos.z + kOwnHeadUp};
+    Vec3 scr{};
+    float w = 0.0f, h = 0.0f;
+    if (!reinterpret_cast<CalcScreenCoors_t>(kCalcScreenCoors)(&world, &scr, &w, &h, false, true)) return;   // behind the camera (first person)
+    D3DVIEWPORT9 vp{};
+    if (FAILED(dev->GetViewport(&vp))) return;
+    if (scr.x < 0 || scr.y < 0 || scr.x > static_cast<float>(vp.Width) || scr.y > static_cast<float>(vp.Height)) return;
+
+    const double now = NowSec();
+    if (!g_ownTr.used || now - g_ownTr.lastT > 2.0) {  // first frame, or back after a long gap: no fake drain trail
+        g_ownTr = Tracked{};
+        g_ownTr.used = true; g_ownTr.hp = g_ownTr.hpShown = hp; g_ownTr.ar = g_ownTr.arShown = ar; g_ownTr.lastT = now;
+    }
+    const float dt = static_cast<float>(std::min(0.1, std::max(0.0, now - g_ownTr.lastT)));
+    g_ownTr.lastT = now;
+    StepTrail(hp, g_ownTr.hp, g_ownTr.hpShown, g_ownTr.holdHp, dt);
+    StepTrail(ar, g_ownTr.ar, g_ownTr.arShown, g_ownTr.holdAr, dt);
+
+    const float s = kScaleNear;
+    if (ownhud::WantBar() && (hp > 0.0f || ar > 0.0f)) {
+        g_n = 0;
+        PushBar(scr.x + g_barX * s, scr.y + (kBaseY + g_barY) * s, hp, g_ownTr.hpShown, ar, g_ownTr.arShown, 255, s);
+        if (g_n) {
+            StateGuard guard(dev);
+            dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, static_cast<UINT>(g_n / 3), g_buf.data(), sizeof(TLVertex));
+        }
+    }
+    if (ownhud::WantLabels()) ownhud::DrawLabels(dev, scr.x, scr.y, s, 255);
+}
+
+// Kept free of C++ objects so __try is allowed.
+bool SafeOwnHud(IDirect3DDevice9* dev) {
+    __try { ownhud::Tick(); DrawOwnHud(dev); return true; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
 using EndScene_t = HRESULT(__stdcall*)(IDirect3DDevice9*);
 EndScene_t g_origEndScene = nullptr;
 IDirect3DDevice9* g_hookDev = nullptr;   // device whose vtable was hooked. SA-MP later swaps the game's device
@@ -582,6 +645,7 @@ HRESULT __stdcall HookEndScene(IDirect3DDevice9* dev) {
     if (dev == GetDevice() || dev == g_hookDev) {
         if (!s_logged) { s_logged = true; Log("chabar: EndScene hook running"); }
         InterlockedIncrement(&g_beat);
+        if (g_mod.ownhud && !g_ownDead && !SafeOwnHud(dev)) { g_ownDead = true; Log("chabar: own HUD faulted -- switched off for this session"); }
         if (g_mod.cross) crosshair::Draw(dev);
         if (g_mod.ring) reloadring::Draw(dev);
         if (g_mod.screenfx) screenfx::Draw(dev);
@@ -730,7 +794,7 @@ DWORD WINAPI InitThread(LPVOID) {
     if (g_mod.cross) crosshair::Install(&LogLine);
     if (g_mod.bullettraces) bullettraces::Install(&LogLine);
     reloadring::SetLog(&LogLine);
-    if (g_mod.ring || g_mod.cross || g_mod.watchdog) {
+    if (g_mod.ring || g_mod.cross || g_mod.watchdog || g_mod.ownhud) {
         IDirect3DDevice9* dev = GetDevice();
         void** vt = dev ? *reinterpret_cast<void***>(dev) : nullptr;
         g_hookDev = dev;

@@ -51,6 +51,7 @@ add_library(chabar SHARED
     src/StockGuards.cpp
     src/AddonFix.cpp
     src/BulletTraces.cpp
+    src/OwnHud.cpp
     ${MINHOOK_SOURCES}
 )
 
