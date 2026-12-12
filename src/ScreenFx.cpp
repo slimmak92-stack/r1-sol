@@ -191,7 +191,7 @@ struct Guard {
         D3DRS_SCISSORTESTENABLE};
     static constexpr D3DTEXTURESTAGESTATETYPE kTSS[6] = {
         D3DTSS_COLOROP, D3DTSS_COLORARG1, D3DTSS_ALPHAOP, D3DTSS_ALPHAARG1, D3DTSS_ALPHAARG2, D3DTSS_COLORARG2};
-    DWORD rs[11]{}, tss[6]{}, minF = 0, magF = 0, fvf = 0, colorOp1 = 0;
+    DWORD rs[11]{}, tss[6]{}, minF = 0, magF = 0, fvf = 0, colorOp1 = 0, texIdx = 0, texXf = 0, addrU = 0, addrV = 0;
     IDirect3DBaseTexture9* tex = nullptr;
     IDirect3DVertexShader9* vs = nullptr;
     IDirect3DPixelShader9* ps = nullptr;
@@ -202,6 +202,10 @@ struct Guard {
         d->GetTextureStageState(1, D3DTSS_COLOROP, &colorOp1);
         d->GetSamplerState(0, D3DSAMP_MINFILTER, &minF);
         d->GetSamplerState(0, D3DSAMP_MAGFILTER, &magF);
+        d->GetTextureStageState(0, D3DTSS_TEXCOORDINDEX, &texIdx);
+        d->GetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, &texXf);
+        d->GetSamplerState(0, D3DSAMP_ADDRESSU, &addrU);
+        d->GetSamplerState(0, D3DSAMP_ADDRESSV, &addrV);
         d->GetTexture(0, &tex); d->GetFVF(&fvf); d->GetVertexShader(&vs); d->GetPixelShader(&ps);
         d->SetVertexShader(nullptr); d->SetPixelShader(nullptr);
         d->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
@@ -216,6 +220,11 @@ struct Guard {
         d->SetRenderState(D3DRS_STENCILENABLE, FALSE);
         d->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
         d->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+        // the grain quads use texcoord set 0 as is: no leftover texcoord index / transform / address mode from the game's last draw
+        d->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0);
+        d->SetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
+        d->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+        d->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
     }
     ~Guard() {
         for (int i = 0; i < 11; ++i) d->SetRenderState(kRS[i], rs[i]);
@@ -223,6 +232,10 @@ struct Guard {
         d->SetTextureStageState(1, D3DTSS_COLOROP, colorOp1);
         d->SetSamplerState(0, D3DSAMP_MINFILTER, minF);
         d->SetSamplerState(0, D3DSAMP_MAGFILTER, magF);
+        d->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, texIdx);
+        d->SetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, texXf);
+        d->SetSamplerState(0, D3DSAMP_ADDRESSU, addrU);
+        d->SetSamplerState(0, D3DSAMP_ADDRESSV, addrV);
         d->SetTexture(0, tex); if (tex) tex->Release();
         d->SetFVF(fvf);
         d->SetVertexShader(vs); if (vs) vs->Release();
