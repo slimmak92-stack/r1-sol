@@ -34,10 +34,10 @@ constexpr uintptr_t kRwRenderStateSet = 0x7FC2D0;
 constexpr uintptr_t kRwIm3DTransform  = 0x7EF450;
 constexpr uintptr_t kRwIm3DRenderIdx  = 0x7EF550;
 constexpr uintptr_t kRwIm3DEnd        = 0x7EF520;
-constexpr uintptr_t kRwTextureRead    = 0x4C7510;
+constexpr uintptr_t kRwTextureRead    = 0x7F3AC0;   // RwTextureRead (reads from the current dictionary), as in Utility.h
+constexpr uintptr_t kRwTexDictGetCurrent = 0x7F3A90, kRwTexDictSetCurrent = 0x7F3A70;
 
-constexpr uintptr_t kTxdPush = 0x7316A0, kTxdPop = 0x7316B0, kTxdFind = 0x731850, kTxdAdd = 0x731C80,
-                    kTxdSetCurrent = 0x7319C0, kTxdLoadFile = 0x7320B0;
+constexpr uintptr_t kTxdFind = 0x731850, kTxdAdd = 0x731C80, kTxdSetCurrent = 0x7319C0, kTxdLoadFile = 0x7320B0;
 
 constexpr uintptr_t kActiveCamIdx = 0xB6F081, kCamArray = 0xB6F1A8;   // same as Crosshair.cpp
 constexpr int kCamStride = 0x238;
@@ -62,7 +62,8 @@ using Im3DTransform_t  = void* (__cdecl*)(Im3DVertex*, uint32_t, void*, uint32_t
 using Im3DRenderIdx_t  = int (__cdecl*)(int primType, uint16_t* indices, int numIndices);
 using Im3DEnd_t        = int (__cdecl*)();
 using TextureRead_t    = void* (__cdecl*)(const char* name, const char* mask);
-using Void_t           = void (__cdecl*)();
+using GetDict_t        = void* (__cdecl*)();
+using SetDict_t        = void* (__cdecl*)(void*);
 using TxdFind_t        = int (__cdecl*)(const char*);
 using TxdSet_t         = void (__cdecl*)(int);
 using TxdLoad_t        = bool (__cdecl*)(int, const char*);
@@ -113,14 +114,15 @@ void LoadTexture() {
     int slot = reinterpret_cast<TxdFind_t>(kTxdFind)("VCBulletTrails");
     if (slot < 0) slot = reinterpret_cast<TxdFind_t>(kTxdAdd)("VCBulletTrails");
     if (slot < 0) { gamesites::Logf(g_log, "bullettraces: could not allocate a TXD slot"); return; }
-    reinterpret_cast<Void_t>(kTxdPush)();
-    const bool loaded = reinterpret_cast<TxdLoad_t>(kTxdLoadFile)(slot, path);
-    if (loaded) {
+    // Remember the RenderWare current dictionary and put it back afterwards. (The game's Push/PopCurrentTxd keep a single
+    // saved slot and can leave the current dictionary null, which crashed the next texture lookup.)
+    void* const oldDict = reinterpret_cast<GetDict_t>(kRwTexDictGetCurrent)();
+    if (reinterpret_cast<TxdLoad_t>(kTxdLoadFile)(slot, path)) {
         reinterpret_cast<TxdSet_t>(kTxdSetCurrent)(slot);
         void* tex = reinterpret_cast<TextureRead_t>(kRwTextureRead)("smoketrail", nullptr);
         if (tex) g_raster = *reinterpret_cast<void**>(tex);   // RwTexture::raster is the first member
     }
-    reinterpret_cast<Void_t>(kTxdPop)();
+    if (oldDict) reinterpret_cast<SetDict_t>(kRwTexDictSetCurrent)(oldDict);
     gamesites::Logf(g_log, g_raster ? "bullettraces: smoketrail texture loaded from %s" : "bullettraces: no 'smoketrail' texture in %s -- untextured", path);
 }
 
