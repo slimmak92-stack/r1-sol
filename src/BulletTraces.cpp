@@ -169,8 +169,15 @@ bool IsFirstPersonMode(uint16_t m) {
     }
 }
 
+int g_dbgAdds = 0, g_dbgDraws = 0;
+
 void __cdecl HookAddTrace(const Vec3* start, const Vec3* end, int weaponType, void* shooter) {
     if (!start || !end) return;
+    if (g_dbgAdds < 8) {
+        ++g_dbgAdds;
+        gamesites::Logf(g_log, "bullettraces: AddTrace #%d weapon=%d from (%.1f %.1f %.1f) to (%.1f %.1f %.1f)", g_dbgAdds, weaponType,
+                        start->x, start->y, start->z, end->x, end->y, end->z);
+    }
 
     uintptr_t ped = 0;
     if (LocalPed(ped)) {
@@ -221,7 +228,7 @@ void DrawTrace(const Trace& t, uint32_t now) {
     const float age = static_cast<float>(now - t.created);
     const float life = static_cast<float>(t.life);
     const float k = std::min(1.0f, std::max(0.0f, age / life));
-    const float th = t.thickness * k;                                  // the trail spreads out as it ages
+    const float th = t.thickness * (0.12f + 0.88f * k);                // thin at first (never zero), spreads out as it ages
     const float alphaF = static_cast<float>(t.visibility) * (1.0f - k);   // and fades away
     const uint32_t alpha = static_cast<uint32_t>(std::min(255.0f, std::max(0.0f, alphaF)));
 
@@ -250,9 +257,15 @@ void DrawTrace(const Trace& t, uint32_t now) {
             v.u = i == 0 ? 0.0f : 1.0f; v.v = ringV[r];
         }
     }
-    if (reinterpret_cast<Im3DTransform_t>(kRwIm3DTransform)(g_verts, kVerts, nullptr, rwIM3D_VERTEXUV)) {
+    const bool ok = reinterpret_cast<Im3DTransform_t>(kRwIm3DTransform)(g_verts, kVerts, nullptr, rwIM3D_VERTEXUV) != nullptr;
+    if (ok) {
         reinterpret_cast<Im3DRenderIdx_t>(kRwIm3DRenderIdx)(rwPRIM_TRILIST, g_indices, kIndices);
         reinterpret_cast<Im3DEnd_t>(kRwIm3DEnd)();
+    }
+    if (g_dbgDraws < 8 && k > 0.2f) {
+        ++g_dbgDraws;
+        gamesites::Logf(g_log, "bullettraces: draw #%d im3d=%s age=%.0f/%.0f ms width=%.2f alpha=%u raster=%s", g_dbgDraws, ok ? "ok" : "REFUSED",
+                        age, life, th, static_cast<unsigned>(alpha), g_raster ? "yes" : "none");
     }
 }
 
@@ -272,9 +285,10 @@ void __cdecl HookRender() {
     if (!g_indicesBuilt) BuildIndices();
 
     const auto setRS = reinterpret_cast<RenderStateSet_t>(kRwRenderStateSet);
-    // Only the states the original VC code touched, and put back exactly those. Extra states (vertex alpha, cull mode,
-    // texture address) are not changed: they leaked into the world draws that follow and showed up as speckled geometry.
+    // Cull mode is NOT changed (turning it off drew the back faces of the whole world as speckle); the fins are double sided
+    // through the index list instead.
     setRS(rwRS_ZWRITEENABLE, 0);
+    setRS(rwRS_VERTEXALPHAENABLE, 1);
     setRS(rwRS_SRCBLEND, rwBLEND_SRCALPHA);
     setRS(rwRS_DESTBLEND, rwBLEND_INVSRCALPHA);
     setRS(rwRS_TEXTURERASTER, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_raster)));
