@@ -198,7 +198,7 @@ void __cdecl HookAddTrace(const Vec3* start, const Vec3* end, int weaponType, vo
 
 // ---- rendering ----------------------------------------------------------------------------------------------------
 constexpr int kRings = 4, kVertsPerRing = 5, kVerts = kRings * kVertsPerRing;   // centre, up, right, down, left
-constexpr int kIndices = (kRings - 1) * 4 * 6;
+constexpr int kIndices = (kRings - 1) * 4 * 6 * 2;   // every fin is written twice (both windings), so no cull-mode change is needed
 uint16_t g_indices[kIndices];
 Im3DVertex g_verts[kVerts];
 bool g_indicesBuilt = false;
@@ -211,6 +211,8 @@ void BuildIndices() {
             const uint16_t c1 = static_cast<uint16_t>(c0 + kVertsPerRing), r1 = static_cast<uint16_t>(c1 + f);
             g_indices[n++] = c0; g_indices[n++] = r0; g_indices[n++] = r1;
             g_indices[n++] = c0; g_indices[n++] = r1; g_indices[n++] = c1;
+            g_indices[n++] = c0; g_indices[n++] = r1; g_indices[n++] = r0;   // back faces
+            g_indices[n++] = c0; g_indices[n++] = c1; g_indices[n++] = r1;
         }
     g_indicesBuilt = true;
 }
@@ -270,19 +272,17 @@ void __cdecl HookRender() {
     if (!g_indicesBuilt) BuildIndices();
 
     const auto setRS = reinterpret_cast<RenderStateSet_t>(kRwRenderStateSet);
+    // Only the states the original VC code touched, and put back exactly those. Extra states (vertex alpha, cull mode,
+    // texture address) are not changed: they leaked into the world draws that follow and showed up as speckled geometry.
     setRS(rwRS_ZWRITEENABLE, 0);
-    setRS(rwRS_VERTEXALPHAENABLE, 1);
     setRS(rwRS_SRCBLEND, rwBLEND_SRCALPHA);
     setRS(rwRS_DESTBLEND, rwBLEND_INVSRCALPHA);
-    setRS(rwRS_CULLMODE, rwCULL_NONE);              // fins are single quads seen from both sides
-    setRS(rwRS_TEXTUREADDRESS, rwTEXADDR_WRAP);
     setRS(rwRS_TEXTURERASTER, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_raster)));
 
     for (int i = 0; i < n; ++i)
         if (g_traces[i].inUse) DrawTrace(g_traces[i], now);
 
     setRS(rwRS_TEXTURERASTER, 0);
-    setRS(rwRS_CULLMODE, rwCULL_BACK);
     setRS(rwRS_ZWRITEENABLE, 1);
     setRS(rwRS_SRCBLEND, rwBLEND_SRCALPHA);
     setRS(rwRS_DESTBLEND, rwBLEND_INVSRCALPHA);
