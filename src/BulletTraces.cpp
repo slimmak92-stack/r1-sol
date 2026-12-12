@@ -397,7 +397,9 @@ void DrawRibbon(const Trace& t, uint32_t now, bool ctw) {
         v.pos = pos[i]; v.normal = { 0, 0, 0 }; v.u = 0; v.v = 0;
         v.color = Argb(i == 3 ? tailAlpha : 0, r, g, b);
     }
-    Submit(g_ribbonVerts, 6, g_ribbonIndices, 24, rwIM3D_VERTEXRGBA);
+    // Same transform flag as the VC prism (UV + colour): the RGBA-only flag of the Android mod left the d3d vertex/texcoord state
+    // changed and the grain overlay then drew as vertical streaks across the screen.
+    Submit(g_ribbonVerts, 6, g_ribbonIndices, 24, rwIM3D_VERTEXUV);
 }
 
 void DrawTrace(const Trace& t, uint32_t now) {
