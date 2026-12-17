@@ -42,7 +42,6 @@ constexpr uintptr_t kFnAddTraceWeapon = 0x726AF0;   // CBulletTraces::AddTrace(C
 constexpr uintptr_t kFnAddTraceSized  = 0x723750;   // CBulletTraces::AddTrace(CVector*, CVector*, float, uint life, uchar vis), cdecl
 constexpr uintptr_t kSiteRender       = 0x726AD0;   // `call` whose return is the original's render point, void(), cdecl
 constexpr uintptr_t kGameDevicePtr    = 0xC97C28;   // IDirect3DDevice9* (same as main.cpp)
-constexpr uintptr_t kTextBegin = 0x401000, kTextEnd = 0x860000;   // a call target outside this is not gta_sa.exe 1.0 US code
 
 constexpr uintptr_t kActiveCamIdx = 0xB6F081, kCamArray = 0xB6F1A8;   // same as Crosshair.cpp; word 0 of CCam = camera mode
 constexpr int kCamStride = 0x238;
@@ -556,6 +555,14 @@ void __cdecl HookRender() {
     }
 }
 
+// Another ASI may already own the render call (SkyGfx's neo water drops patches 0x726AD0 too), so the target can lie
+// outside gta_sa.exe. Any committed executable address is accepted and chained to.
+bool IsCallable(uintptr_t a) {
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (!a || !VirtualQuery(reinterpret_cast<const void*>(a), &mbi, sizeof mbi) || mbi.State != MEM_COMMIT) return false;
+    return (mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
+}
+
 }  // namespace
 
 void LoadConfig(const char* ini) {
@@ -574,11 +581,11 @@ void Install(void (*log)(const char* line)) {
     s_tried = true;
     g_log = log;
 
-    // The render point must be a `call` into gta_sa.exe code, and both AddTrace entries must be readable code: anything else
+    // The render point must be a `call` into executable code, and both AddTrace entries must be readable code: anything else
     // means this is not the 1.0 US exe (or another mod got there in a way we do not understand) -- then the stock traces stay.
     uintptr_t target = 0;
     uint8_t probe = 0;
-    if (!gamesites::ReadCallTarget(kSiteRender, target) || target < kTextBegin || target >= kTextEnd ||
+    if (!gamesites::ReadCallTarget(kSiteRender, target) || !IsCallable(target) ||
         !Peek(kFnAddTraceWeapon, probe) || !Peek(kFnAddTraceSized, probe)) {
         gamesites::Logf(log, "bullettraces: 0x%X is not the expected call (not gta_sa.exe 1.0 US?) -- stock bullet traces stay", static_cast<unsigned>(kSiteRender));
         return;
