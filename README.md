@@ -153,3 +153,32 @@ ShowAll=0
 TestDraw=0
 ```
 Crashes are written to `chabar.log` as `CRASHLOG:` lines.
+
+## Snow + LowGfx (added)
+
+Snow is built only when plugin-sdk is given: `cmake -DPLUGIN_SDK_DIR=C:/path/to/plugin-sdk ...` (needs `output/lib/plugin.lib`, 32-bit, /MT).
+It is driven locally, with no server link:
+
+```ini
+[modules]
+Snow=1
+LowGfx=1
+
+[snow]
+Enabled=1
+Fall=60        ; 0-100
+Cover=40
+Sky=70
+Wind=30
+Frost=20
+FadeSeconds=5
+Mode=0         ; 0 on, 1 low, 2 off
+ToggleKey=0x4E ; Ctrl+N toggles, 0 = none
+
+[lowgfx]
+GrassOff=0
+LodMeters=0        ; 0 = follow menu
+LodCapPercent=0    ; 0 = no cap, else 50-100
+GrassSite=         ; hex address of the grass `jz near` (0F 84 30 03 00 00) -- nothing happens until set
+LodScaleAddr=      ; hex address of the float LOD scale
+```

@@ -51,6 +51,7 @@ add_library(chabar SHARED
     src/StockGuards.cpp
     src/AddonFix.cpp
     src/BulletTraces.cpp
+    src/LowGfx.cpp
     ${MINHOOK_SOURCES}
 )
 
@@ -62,6 +63,30 @@ target_include_directories(chabar PRIVATE
 target_compile_definitions(chabar PRIVATE _CRT_SECURE_NO_WARNINGS)
 
 target_link_libraries(chabar PRIVATE d3d9 safetyhook)
+
+# ---- Snow (needs plugin-sdk: RenderWare + CWorld/CCamera/CTimeCycle types) ----
+# Configure with  -DPLUGIN_SDK_DIR=C:/path/to/plugin-sdk  (a checkout whose output/lib/plugin.lib is built for GTA SA 1.0 US,
+# static CRT /MT, 32-bit). Without it the .asi builds exactly as before, minus snow.
+set(PLUGIN_SDK_DIR "" CACHE PATH "plugin-sdk checkout (enables the snow module)")
+if(PLUGIN_SDK_DIR AND EXISTS "${PLUGIN_SDK_DIR}/plugin_sa")
+    target_sources(chabar PRIVATE
+        src/snow/Snow.cpp src/snow/SnowFall.cpp src/snow/SnowGround.cpp src/snow/SnowPerf.cpp src/snow/SnowHost.cpp)
+    target_include_directories(chabar PRIVATE
+        "${PLUGIN_SDK_DIR}/plugin_sa"
+        "${PLUGIN_SDK_DIR}/plugin_sa/game_sa"
+        "${PLUGIN_SDK_DIR}/plugin_sa/game_sa/rw"
+        "${PLUGIN_SDK_DIR}/shared"
+        "${PLUGIN_SDK_DIR}/shared/game")
+    target_compile_definitions(chabar PRIVATE R1_SNOW GTASA PLUGIN_SGV_10US)
+    find_library(PLUGIN_SA_LIB NAMES plugin PATHS "${PLUGIN_SDK_DIR}/output/lib" NO_DEFAULT_PATH)
+    if(NOT PLUGIN_SA_LIB)
+        message(FATAL_ERROR "plugin.lib not found in ${PLUGIN_SDK_DIR}/output/lib -- build plugin-sdk first")
+    endif()
+    target_link_libraries(chabar PRIVATE "${PLUGIN_SA_LIB}")
+    message(STATUS "chabar: snow module ON")
+else()
+    message(STATUS "chabar: snow module OFF (set PLUGIN_SDK_DIR to enable)")
+endif()
 
 set_target_properties(chabar PROPERTIES
     OUTPUT_NAME "chabar"
