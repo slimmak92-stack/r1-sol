@@ -32,6 +32,20 @@ set(MINHOOK_SOURCES
     "${minhook_SOURCE_DIR}/src/hde/hde32.c"
 )
 
+
+# Embed shaders/Clouds.hlsl into the .asi (generated header: kCloudsHlsl[] / kCloudsHlslSize). The shader is compiled at
+# run time (d3dcompiler_47), so it can also be overridden with [clouds] ShaderFile= while tuning.
+set(CLOUDS_HLSL "${CMAKE_CURRENT_SOURCE_DIR}/shaders/Clouds.hlsl")
+set(CLOUDS_GEN_DIR "${CMAKE_BINARY_DIR}/generated")
+file(MAKE_DIRECTORY "${CLOUDS_GEN_DIR}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CLOUDS_HLSL}")
+file(READ "${CLOUDS_HLSL}" CLOUDS_HEX HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," CLOUDS_BYTES "${CLOUDS_HEX}")
+string(LENGTH "${CLOUDS_HEX}" CLOUDS_HEX_LEN)
+math(EXPR CLOUDS_SIZE "${CLOUDS_HEX_LEN} / 2")
+file(WRITE "${CLOUDS_GEN_DIR}/CloudsShaderSrc.h"
+    "#pragma once\n#include <cstddef>\nstatic const unsigned char kCloudsHlsl[] = {${CLOUDS_BYTES}0x00};\nstatic const std::size_t kCloudsHlslSize = ${CLOUDS_SIZE};\n")
+
 add_library(chabar SHARED
     src/main.cpp
     src/EarlyPatches.cpp
@@ -51,7 +65,7 @@ add_library(chabar SHARED
     src/StockGuards.cpp
     src/AddonFix.cpp
     src/BulletTraces.cpp
-    src/LowGfx.cpp
+    src/Clouds.cpp
     ${MINHOOK_SOURCES}
 )
 
@@ -59,34 +73,11 @@ target_include_directories(chabar PRIVATE
     "${minhook_SOURCE_DIR}/include"
     "${minhook_SOURCE_DIR}/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CLOUDS_GEN_DIR}"
 )
 target_compile_definitions(chabar PRIVATE _CRT_SECURE_NO_WARNINGS)
 
 target_link_libraries(chabar PRIVATE d3d9 safetyhook)
-
-# ---- Snow (needs plugin-sdk: RenderWare + CWorld/CCamera/CTimeCycle types) ----
-# Configure with  -DPLUGIN_SDK_DIR=C:/path/to/plugin-sdk  (a checkout whose output/lib/plugin.lib is built for GTA SA 1.0 US,
-# static CRT /MT, 32-bit). Without it the .asi builds exactly as before, minus snow.
-set(PLUGIN_SDK_DIR "" CACHE PATH "plugin-sdk checkout (enables the snow module)")
-if(PLUGIN_SDK_DIR AND EXISTS "${PLUGIN_SDK_DIR}/plugin_sa")
-    target_sources(chabar PRIVATE
-        src/snow/Snow.cpp src/snow/SnowFall.cpp src/snow/SnowGround.cpp src/snow/SnowPerf.cpp src/snow/SnowHost.cpp)
-    target_include_directories(chabar PRIVATE
-        "${PLUGIN_SDK_DIR}/plugin_sa"
-        "${PLUGIN_SDK_DIR}/plugin_sa/game_sa"
-        "${PLUGIN_SDK_DIR}/plugin_sa/game_sa/rw"
-        "${PLUGIN_SDK_DIR}/shared"
-        "${PLUGIN_SDK_DIR}/shared/game")
-    target_compile_definitions(chabar PRIVATE R1_SNOW GTASA PLUGIN_SGV_10US)
-    find_library(PLUGIN_SA_LIB NAMES plugin PATHS "${PLUGIN_SDK_DIR}/output/lib" NO_DEFAULT_PATH)
-    if(NOT PLUGIN_SA_LIB)
-        message(FATAL_ERROR "plugin.lib not found in ${PLUGIN_SDK_DIR}/output/lib -- build plugin-sdk first")
-    endif()
-    target_link_libraries(chabar PRIVATE "${PLUGIN_SA_LIB}")
-    message(STATUS "chabar: snow module ON")
-else()
-    message(STATUS "chabar: snow module OFF (set PLUGIN_SDK_DIR to enable)")
-endif()
 
 set_target_properties(chabar PROPERTIES
     OUTPUT_NAME "chabar"

@@ -27,6 +27,7 @@
 #include "Crosshair.h"
 #include "ScreenFx.h"
 #include "BulletTraces.h"
+#include "Clouds.h"
 #include "Labels.h"
 #include "RemoveCap.h"
 #include "ChatLogs.h"
@@ -35,10 +36,6 @@
 #include "ClientFixes.h"
 #include "StockGuards.h"
 #include "AddonFix.h"
-#include "LowGfx.h"
-#ifdef R1_SNOW
-#include "snow/Snow.h"
-#endif
 #include "IniParse.h"
 #include "spike_abi.h"
 
@@ -161,10 +158,10 @@ bool g_bubbleAll = false;
 float g_bubbleY = kBubbleY, g_bubbleX = kBubbleX;
 float g_barX = 0.0f, g_barY = 0.0f; // nudge the whole health bar (px at close range)
 struct Modules {
-    bool early = true, fps = true, damage = true, light = true, ring = true, cross = true, dirt = true, labels = true, screenfx = true, bullettraces = true;
+    bool early = true, fps = true, damage = true, light = true, ring = true, cross = true, dirt = true, labels = true, screenfx = true, bullettraces = true, clouds = true;
     bool rbcap = true, codsmp = true, watchdog = true, chatlogs = false;   // ported from SOLS.asi
     bool clientfixes = true;                                                    // ported from SOLS.asi
-    bool stockguards = true, addonfix = true, lowgfx = true, snow = true;                              // ported from SOLS.asi: crash guards for stock-game and samp.dll faults
+    bool stockguards = true, addonfix = true;                              // ported from SOLS.asi: crash guards for stock-game and samp.dll faults
 } g_mod;
 bool g_lightCars = false;                 // [lightpools] CarHeadlights (off until verified in game)
 volatile LONG g_beat = 0;                 // EndScene call count: the Watchdog's "the game loop is alive" heartbeat
@@ -187,6 +184,7 @@ void LoadIni() {
     g_mod.cross = GetPrivateProfileIntA("modules", "Crosshair", 1, path) != 0;
     g_mod.screenfx = GetPrivateProfileIntA("modules", "ScreenFx", 1, path) != 0;
     g_mod.bullettraces = GetPrivateProfileIntA("modules", "BulletTraces", 1, path) != 0;
+    g_mod.clouds = GetPrivateProfileIntA("modules", "Clouds", 1, path) != 0;
     g_mod.labels = GetPrivateProfileIntA("modules", "Labels", 1, path) != 0;
     g_mod.rbcap = GetPrivateProfileIntA("modules", "RemoveCap", 1, path) != 0;
     g_mod.codsmp = GetPrivateProfileIntA("modules", "CodsmpGuard", 1, path) != 0;
@@ -196,12 +194,6 @@ void LoadIni() {
     g_mod.clientfixes = GetPrivateProfileIntA("modules", "ClientFixes", 1, path) != 0;
     g_mod.stockguards = GetPrivateProfileIntA("modules", "StockGuards", 1, path) != 0;
     g_mod.addonfix = GetPrivateProfileIntA("modules", "AddonFix", 1, path) != 0;
-    g_mod.lowgfx = GetPrivateProfileIntA("modules", "LowGfx", 1, path) != 0;
-    g_mod.snow = GetPrivateProfileIntA("modules", "Snow", 1, path) != 0;
-    lowgfx::LoadConfig(path);
-#ifdef R1_SNOW
-    snow::Configure(path, &LogLine);
-#endif
     {
         stockguards::Options o;
         o.tasks = GetPrivateProfileIntA("stockguards", "TaskSlots", 1, path) != 0;
@@ -235,6 +227,7 @@ void LoadIni() {
     reloadring::LoadConfig(path);
     crosshair::LoadConfig(path);
     bullettraces::LoadConfig(path);
+    clouds::LoadConfig(path);
     g_bubbleY = (float)(int)GetPrivateProfileIntA("bubble", "OffsetY", (int)kBubbleY, path);
     g_bubbleX = (float)(int)GetPrivateProfileIntA("bubble", "OffsetX", (int)kBubbleX, path);
     g_barX = (float)(int)GetPrivateProfileIntA("bar", "OffsetX", 0, path);
@@ -738,11 +731,10 @@ DWORD WINAPI InitThread(LPVOID) {
     reloadring::SetTest(g_testDraw);
     crosshair::SetTest(g_testDraw);
     if (g_mod.cross) crosshair::Install(&LogLine);
+    // clouds first: both chain the render call at 0x726AD0, and whoever installs later runs its draw after the earlier one,
+    // so the bullet trails end up drawn over the clouds.
+    if (g_mod.clouds) clouds::Install(&LogLine);
     if (g_mod.bullettraces) bullettraces::Install(&LogLine);
-    if (g_mod.lowgfx) lowgfx::Install(&LogLine);
-#ifdef R1_SNOW
-    if (g_mod.snow) snow::Start();   // after BulletTraces: it chains onto whoever owns the render call at 0x726AD0
-#endif
     reloadring::SetLog(&LogLine);
     if (g_mod.ring || g_mod.cross || g_mod.watchdog) {
         IDirect3DDevice9* dev = GetDevice();

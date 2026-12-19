@@ -168,14 +168,6 @@ void __fastcall AddParticleGated(void* prt, int, uint32_t a1, uint32_t a2, uint3
     if (!EmitThisFrame()) return;
     reinterpret_cast<void(__thiscall*)(void*, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)>(kAddParticle)(prt, a1, a2, a3, a4, a5, a6, a7, a8);
 }
-constexpr uintptr_t kVectorAdd = 0x411A00;   // CVector::operator+= style add used at 0x68121A (this=speed, arg=carrier)
-struct Vec3f { float x, y, z; };
-void* __fastcall ClimbSettle(Vec3f* speed, int, const Vec3f* carrier) {
-    const float v = std::sqrt(speed->x * speed->x + speed->y * speed->y + speed->z * speed->z);
-    if (v > 0.2f) { const float k = 0.2f / v; speed->x *= k; speed->y *= k; speed->z *= k; }
-    return reinterpret_cast<void*(__thiscall*)(Vec3f*, const Vec3f*)>(kVectorAdd)(speed, carrier);
-}
-
 void* __fastcall CreateFxSystemGated(void* mgr, int, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4) {
     if (!EmitThisFrame()) return nullptr;
     return reinterpret_cast<void*(__thiscall*)(void*, uint32_t, uint32_t, uint32_t, uint32_t)>(kCreateFxSystem)(mgr, a1, a2, a3, a4);
@@ -370,7 +362,6 @@ Site g_sites[] = {
     { "turn damping", 0x544D44, 6, { 0xD8, 0x0D, 0xD0, 0x2C, 0x86, 0x00 }, Kind::Call, F(TurnDamp) },
     { "heli rotor", 0x6C4F29, 6, { 0xD8, 0x05, 0xDC, 0x8C, 0x85, 0x00 }, Kind::Call, F(HeliRotorUp) },
     { "heli rotor", 0x6C4F37, 6, { 0xD8, 0x05, 0xD8, 0x9C, 0x85, 0x00 }, Kind::Call, F(HeliRotorUpSpecial) },
-    { "climb settle", 0x68121A, 5, { 0xE8 }, Kind::CallTarget, F(ClimbSettle), kVectorAdd },
     { "ped push", 0x549652, 8, { 0x8B, 0x54, 0x24, 0x20, 0x8B, 0x44, 0x24, 0x24 }, Kind::Call, F(PedPushForce) },
 };
 #undef F
@@ -458,7 +449,7 @@ bool Install(void (*sink)(const char* line)) {
     if (pending) return false;
 
     const char* groups[] = { "doors", "swimming", "swim splashes", "buoyancy", "rail wheels", "burnout",
-                             "coasting", "turn damping", "heli rotor", "ped push", "climb settle" };
+                             "coasting", "turn damping", "heli rotor", "ped push" };
     char line[400];
     int n = _snprintf_s(line, sizeof(line), _TRUNCATE, "fps fixes:");
     for (const char* g : groups) {
