@@ -53,6 +53,7 @@ add_library(chabar SHARED
     src/BulletTraces.cpp
     src/LowGfx.cpp
     src/Recoil.cpp
+    src/SilentFixes.cpp
     ${MINHOOK_SOURCES}
 )
 

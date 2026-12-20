@@ -37,6 +37,7 @@
 #include "AddonFix.h"
 #include "LowGfx.h"
 #include "Recoil.h"
+#include "SilentFixes.h"
 #include "IniParse.h"
 #include "spike_abi.h"
 
@@ -162,7 +163,7 @@ struct Modules {
     bool early = true, fps = true, damage = true, light = true, ring = true, cross = true, dirt = true, labels = true, screenfx = true, bullettraces = true;
     bool rbcap = true, codsmp = true, watchdog = true, chatlogs = false;   // ported from SOLS.asi
     bool clientfixes = true;                                                    // ported from SOLS.asi
-    bool stockguards = true, addonfix = true, lowgfx = true, recoil = true;                              // ported from SOLS.asi: crash guards for stock-game and samp.dll faults
+    bool stockguards = true, addonfix = true, lowgfx = true, recoil = true, silentfixes = true;                              // ported from SOLS.asi: crash guards for stock-game and samp.dll faults
 } g_mod;
 bool g_lightCars = false;                 // [lightpools] CarHeadlights (off until verified in game)
 volatile LONG g_beat = 0;                 // EndScene call count: the Watchdog's "the game loop is alive" heartbeat
@@ -196,6 +197,8 @@ void LoadIni() {
     g_mod.addonfix = GetPrivateProfileIntA("modules", "AddonFix", 1, path) != 0;
     g_mod.lowgfx = GetPrivateProfileIntA("modules", "LowGfx", 1, path) != 0;
     g_mod.recoil = GetPrivateProfileIntA("modules", "Recoil", 1, path) != 0;
+    g_mod.silentfixes = GetPrivateProfileIntA("modules", "SilentFixes", 1, path) != 0;
+    silentfixes::LoadConfig(path);
     lowgfx::LoadConfig(path);
     recoil::LoadConfig(path);
     {
@@ -662,6 +665,7 @@ DWORD WINAPI InitThread(LPVOID) {
     if (g_mod.codsmp || g_mod.watchdog || g_mod.chatlogs || g_mod.addonfix) g_monThread = CreateThread(nullptr, 0, MonitorThread, nullptr, 0, nullptr);
 
     if (g_mod.early) earlypatches::Run(&LogLine);
+    if (g_mod.silentfixes) silentfixes::InstallEarly(&LogLine);   // SilentPatch streaming-list size, before the lists are built
 
     HMODULE samp = nullptr;
     while (InterlockedCompareExchange(&g_running, 1, 1)) {
@@ -730,6 +734,7 @@ DWORD WINAPI InitThread(LPVOID) {
     if (g_mod.clientfixes) clientfixes::Install(base, &LogLine);
     // Ported from SOLS.asi (raw GTA SA 1.0 US addresses, each signature-checked inside Install()).
     if (g_mod.stockguards) stockguards::Install(&LogLine);
+    if (g_mod.silentfixes) silentfixes::Install(&LogLine);       // SilentPatch byte fixes, each signature-checked
 
     reloadring::SetTest(g_testDraw);
     crosshair::SetTest(g_testDraw);

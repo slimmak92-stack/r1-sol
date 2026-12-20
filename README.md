@@ -36,6 +36,7 @@ cmake --build build --config Release
 - `StockGuards` – crash guards for stock-game faults, ported from SOLS.asi: all 128 scripted-task records busy, a ped model with a data-less collision model, a ped hit-collision model with missing spheres, an effect emitter without a texture, a ped with no animation nodes. Each is signature-checked (GTA SA 1.0 US) and switchable under `[stockguards]`
 - `AddonFix` – samp.dll 0.3.DL R1 only: corrects the return address another mod's hook of samp's empty-car check stores (a crash when someone leaves a car near you). Watched from the monitor thread until the check is hooked
 - `BulletTraces` – Vice City smoke trails behind bullets, a raw-address port of VC-IIIBulletTraces 1.0 (no plugin-sdk, no RenderWare calls). Replaces `CBulletTraces::AddTrace` (0x726AF0 and 0x723750) and draws after the call at 0x726AD0, exactly the points the original plugin patches; same per-weapon life/visibility, pool logic and growing/fading prism. The prism is drawn through the game's D3D9 device in one indexed draw; every state it touches (render, stage 0, sampler 0, FVF/declaration, shaders, stream 0, indices, world matrix) is saved and restored. The smoke texture is read from `models\VCBulletTrails.txd` if it exists, otherwise from a copy embedded in the ASI (`VCSmokeTexture.h`), so the TXD is optional. Own shots are skipped in first-person/sniper/rocket cameras while you stand still. Signature-checked: if 0x726AD0 is not a call into the exe, the stock traces stay. Faults switch it off for the session. `[bullettraces]` in the ini
+- `SilentFixes` – byte patches ported from SilentPatch for SA (MIT, CookiePLMonster), GTA SA 1.0 US addresses. Each one checks the original bytes first and logs a `silentfixes:` line, so a limit adjuster or other mod that changed the same code is left alone. `StreamLists` raises the streamed entity linked lists 12000 -> 15000 (only if still stock); `RhinoLights` gives the Rhino working lights; `SkipSplash` skips the intro splashes (bytes checked on a real 1.0 US exe); `DesktopRefreshRate` uses the desktop refresh rate instead of 60 Hz (not with Framerate Vigilante); `RotorAlpha` draws blurred heli rotors and plane propellers with proper alpha (RenderWare states are set through the engine table at 0xC97B24, +0x20 set / +0x24 get); `SkinPipeline` keeps skinned objects (parachute) off the building day/night pipeline; `CdStreamFix` fixes the streaming data race (lock + condition variable, semaphore fallback; follows the jmp HOODLUM exes put on CdStreamSync; skipped if streaming already started or any byte differs); `DirectionalFromSun` (off by default) lights from the timecycle sun vector. `[silentfixes]` in the ini
 - `GameSites.h` / `IniParse.h` – shared address helpers and pure ini parsers (`tools/iniparse_selftest.cpp` checks the parsers natively)
 - `spike_abi.h` / `gta_min.h` – `SafeRead` / `SafeCopy` helpers and the few GTA SA 1.0 US structs used
 
@@ -175,3 +176,21 @@ LodCapPercent=0    ; 0 = no cap, else 50-100
 GrassSite=         ; hex address of the grass `jz near` (0F 84 30 03 00 00) -- nothing happens until set
 LodScaleAddr=      ; hex address of the float LOD scale
 ```
+
+## SilentFixes (added)
+
+```ini
+[modules]
+SilentFixes=1
+
+[silentfixes]
+StreamLists=1          ; 12000 -> 15000 streamed entity list size
+RhinoLights=1          ; Rhino lights work
+SkipSplash=0           ; skip intro splashes
+DesktopRefreshRate=0   ; desktop Hz instead of 60 Hz (restart game)
+RotorAlpha=1           ; heli rotor / plane propeller alpha
+SkinPipeline=1         ; parachute etc. skip the building pipeline
+CdStreamFix=1          ; streaming thread data race
+DirectionalFromSun=0   ; directional light from the sun vector
+```
+Vehicle dirt fix of SilentPatch was already in `Dirt` (`RemapFix=1`). Not ported: moon phases (needs PNG/RenderWare image calls), weapon rendering, detached car component colours, scaling fixes.
