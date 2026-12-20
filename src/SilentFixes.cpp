@@ -22,6 +22,7 @@ struct Cfg {
     bool rotorAlpha   = true;    // blurred heli rotors / plane propellers drawn with proper alpha
     bool skinPipeline = true;    // skinned objects (parachute) no longer get the building day/night pipeline
     bool cdStream     = true;    // CdStream data race (streaming thread vs game thread) fixed with a lock + wait object
+    bool shadowAlpha  = true;    // static + stored shadows rendered with alpha test off
     bool dirFromSun   = false;   // directional light follows the timecycle sun vector (SilentPatch DirectionalFromSun)
 } g_cfg;
 
@@ -228,6 +229,29 @@ void DirectionalFromSun(gamesites::LogFn log) {
     Logf(log, ok ? "silentfixes: directional light follows the sun" : "silentfixes: directional light: a write failed");
 }
 
+
+// ---- shadows drawn with alpha test on (static + stored shadows) ---------------------------------------------------------------
+// Both calls sit in the render list at 0x53E0C3 / 0x53E0C8. The alpha test function (state 0x1D) is set to ALWAYS (8) around
+// them, like `push 8 / push 0x1D / call [engine+0x20]` elsewhere in the exe.
+constexpr int kRsAlphaTestFunction = 0x1D;
+void(__cdecl* g_orgStatic)() = nullptr; void(__cdecl* g_orgStored)() = nullptr;
+void ShadowCall(void(__cdecl* fn)()) {
+    RsSetFn set = nullptr; RsGetFn get = nullptr; void* old = nullptr;
+    const bool ok = RsFns(set, get);
+    if (ok) { get(kRsAlphaTestFunction, &old); set(kRsAlphaTestFunction, reinterpret_cast<void*>(8)); }
+    fn();
+    if (ok) set(kRsAlphaTestFunction, old);
+}
+void __cdecl StaticShadowsFixed() { ShadowCall(g_orgStatic); }
+void __cdecl StoredShadowsFixed() { ShadowCall(g_orgStored); }
+void ShadowAlpha(gamesites::LogFn log) {
+    uintptr_t ts = 0, td = 0;
+    if (!gamesites::ReadCallTarget(0x53E0C3, ts) || !gamesites::ReadCallTarget(0x53E0C8, td) || td != 0x70A960 || ts != 0x708300) { Logf(log, "silentfixes: shadow alpha: calls differ (SSE / other mod?) -- left alone"); return; }
+    g_orgStatic = reinterpret_cast<void(__cdecl*)()>(ts); g_orgStored = reinterpret_cast<void(__cdecl*)()>(td);
+    const bool ok = gamesites::WriteCallTarget(0x53E0C3, reinterpret_cast<uintptr_t>(&StaticShadowsFixed)) & gamesites::WriteCallTarget(0x53E0C8, reinterpret_cast<uintptr_t>(&StoredShadowsFixed));
+    Logf(log, ok ? "silentfixes: static / stored shadows without alpha test" : "silentfixes: shadow alpha: a write failed");
+}
+
 // ---- CdStream data race ----------------------------------------------------------------------------------------------------
 // The streaming thread zeroes `sectorsToRead` and the game thread waits on it without a lock; SilentPatch puts both under one
 // critical section and waits on a condition variable (semaphore fallback on XP). Layout of one 0x30-byte stream record:
@@ -324,6 +348,7 @@ void LoadConfig(const char* ini) {
     g_cfg.rotorAlpha  = GetPrivateProfileIntA("silentfixes", "RotorAlpha", 1, ini) != 0;
     g_cfg.skinPipeline = GetPrivateProfileIntA("silentfixes", "SkinPipeline", 1, ini) != 0;
     g_cfg.cdStream    = GetPrivateProfileIntA("silentfixes", "CdStreamFix", 1, ini) != 0;
+    g_cfg.shadowAlpha = GetPrivateProfileIntA("silentfixes", "ShadowAlpha", 1, ini) != 0;
     g_cfg.dirFromSun  = GetPrivateProfileIntA("silentfixes", "DirectionalFromSun", 0, ini) != 0;
 }
 
@@ -338,6 +363,7 @@ void Install(void (*log)(const char* line)) {
     if (g_cfg.desktopHz) DesktopHz(log);
     if (g_cfg.rotorAlpha) RotorAlpha(log);
     if (g_cfg.skinPipeline) SkinPipeline(log);
+    if (g_cfg.shadowAlpha) ShadowAlpha(log);
     if (g_cfg.dirFromSun) DirectionalFromSun(log);
 }
 
