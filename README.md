@@ -36,7 +36,6 @@ cmake --build build --config Release
 - `StockGuards` – crash guards for stock-game faults, ported from SOLS.asi: all 128 scripted-task records busy, a ped model with a data-less collision model, a ped hit-collision model with missing spheres, an effect emitter without a texture, a ped with no animation nodes. Each is signature-checked (GTA SA 1.0 US) and switchable under `[stockguards]`
 - `AddonFix` – samp.dll 0.3.DL R1 only: corrects the return address another mod's hook of samp's empty-car check stores (a crash when someone leaves a car near you). Watched from the monitor thread until the check is hooked
 - `BulletTraces` – Vice City smoke trails behind bullets, a raw-address port of VC-IIIBulletTraces 1.0 (no plugin-sdk, no RenderWare calls). Replaces `CBulletTraces::AddTrace` (0x726AF0 and 0x723750) and draws after the call at 0x726AD0, exactly the points the original plugin patches; same per-weapon life/visibility, pool logic and growing/fading prism. The prism is drawn through the game's D3D9 device in one indexed draw; every state it touches (render, stage 0, sampler 0, FVF/declaration, shaders, stream 0, indices, world matrix) is saved and restored. The smoke texture is read from `models\VCBulletTrails.txd` if it exists, otherwise from a copy embedded in the ASI (`VCSmokeTexture.h`), so the TXD is optional. Own shots are skipped in first-person/sniper/rocket cameras while you stand still. Signature-checked: if 0x726AD0 is not a call into the exe, the stock traces stay. Faults switch it off for the session. `[bullettraces]` in the ini
-- `Clouds` – volumetric clouds + optional physical sky, a D3D9 port of CloudWorks (`shaders/Clouds.hlsl`, embedded at build time and compiled at start-up with d3dcompiler_47, in a background thread). The clouds are ray marched at 1/`Scale` resolution into a render target (released on every device Reset) and then composited over the sky pixels only (z buffer test at depth 1.0) at the same render point BulletTraces uses (0x726AD0, chained). Camera = the device's view/projection transforms, sun = the game's time cycle (cross-checked against the game clock, falls back to the clock). Not drawn inside interiors. `[clouds]` in the ini; every step is logged as `clouds:` lines in `chabar.log`
 - `GameSites.h` / `IniParse.h` – shared address helpers and pure ini parsers (`tools/iniparse_selftest.cpp` checks the parsers natively)
 - `spike_abi.h` / `gta_min.h` – `SafeRead` / `SafeCopy` helpers and the few GTA SA 1.0 US structs used
 
@@ -56,7 +55,6 @@ ReloadRing=1
 Crosshair=1
 ScreenFx=1
 BulletTraces=1
-Clouds=1
 Dirt=1
 Labels=1
 RemoveCap=1
@@ -142,30 +140,6 @@ EdgeSoftness=1.25
 Count=256
 Thickness=1.0
 Txd=models\VCBulletTrails.txd
-[clouds]
-; Scale: ray march at screen / Scale (1 = full res, slowest). Steps: march steps per layer. ShadowSteps: light steps per sample.
-Scale=3
-Steps=64
-ShadowSteps=4
-; Exposure: the shader is HDR, the output is tone mapped 1-exp(-c*Exposure). Raise if clouds look dark, lower if blown out.
-Exposure=1.0
-; Speed: wind multiplier (1 = about 5 m/s on the lowest layer). Timelapse=1 also sweeps the clouds with the sun angle.
-Speed=1.0
-Timelapse=0
-CoverageLow=0.5
-CoverageMid=0.5
-CoverageHigh=0.5
-; AtmDensity / Mist 0..1 (haze). SunColor = R,G,B multiplier.
-AtmDensity=0
-Mist=0
-SunColor=1,1,1
-; PhysicalSky=1 replaces the stock sky gradient with CloudWorks' atmosphere (+ sun, moon, stars). Costs more.
-PhysicalSky=0
-; Sun: by default the game's time cycle. SunFromClock=1 forces the clock model; SunDir=x,y,z (z up) forces a fixed sun.
-SunFromClock=0
-;SunDir=0.3,-0.3,0.9
-; ShaderFile: path to a .hlsl to use instead of the embedded one (edit and restart to tune without rebuilding)
-;ShaderFile=
 [screenfx]
 CRT=1
 CRTStrength=100
@@ -179,3 +153,25 @@ ShowAll=0
 TestDraw=0
 ```
 Crashes are written to `chabar.log` as `CRASHLOG:` lines.
+
+## Recoil + LowGfx (added)
+
+```ini
+[modules]
+Recoil=1
+LowGfx=1
+
+[recoil]
+Enabled=1
+Strength=100       ; % of the base kick
+StillScale=80      ; % kick while standing still
+PitchSign=1        ; -1 if the kick goes the wrong way (down instead of up)
+DriverBoost=1      ; stronger kick when shooting from the driver seat
+
+[lowgfx]
+GrassOff=0
+LodMeters=0        ; 0 = follow menu
+LodCapPercent=0    ; 0 = no cap, else 50-100
+GrassSite=         ; hex address of the grass `jz near` (0F 84 30 03 00 00) -- nothing happens until set
+LodScaleAddr=      ; hex address of the float LOD scale
+```

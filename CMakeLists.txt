@@ -32,20 +32,6 @@ set(MINHOOK_SOURCES
     "${minhook_SOURCE_DIR}/src/hde/hde32.c"
 )
 
-
-# Embed shaders/Clouds.hlsl into the .asi (generated header: kCloudsHlsl[] / kCloudsHlslSize). The shader is compiled at
-# run time (d3dcompiler_47), so it can also be overridden with [clouds] ShaderFile= while tuning.
-set(CLOUDS_HLSL "${CMAKE_CURRENT_SOURCE_DIR}/shaders/Clouds.hlsl")
-set(CLOUDS_GEN_DIR "${CMAKE_BINARY_DIR}/generated")
-file(MAKE_DIRECTORY "${CLOUDS_GEN_DIR}")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CLOUDS_HLSL}")
-file(READ "${CLOUDS_HLSL}" CLOUDS_HEX HEX)
-string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," CLOUDS_BYTES "${CLOUDS_HEX}")
-string(LENGTH "${CLOUDS_HEX}" CLOUDS_HEX_LEN)
-math(EXPR CLOUDS_SIZE "${CLOUDS_HEX_LEN} / 2")
-file(WRITE "${CLOUDS_GEN_DIR}/CloudsShaderSrc.h"
-    "#pragma once\n#include <cstddef>\nstatic const unsigned char kCloudsHlsl[] = {${CLOUDS_BYTES}0x00};\nstatic const std::size_t kCloudsHlslSize = ${CLOUDS_SIZE};\n")
-
 add_library(chabar SHARED
     src/main.cpp
     src/EarlyPatches.cpp
@@ -65,7 +51,8 @@ add_library(chabar SHARED
     src/StockGuards.cpp
     src/AddonFix.cpp
     src/BulletTraces.cpp
-    src/Clouds.cpp
+    src/LowGfx.cpp
+    src/Recoil.cpp
     ${MINHOOK_SOURCES}
 )
 
@@ -73,11 +60,11 @@ target_include_directories(chabar PRIVATE
     "${minhook_SOURCE_DIR}/include"
     "${minhook_SOURCE_DIR}/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
-    "${CLOUDS_GEN_DIR}"
 )
 target_compile_definitions(chabar PRIVATE _CRT_SECURE_NO_WARNINGS)
 
 target_link_libraries(chabar PRIVATE d3d9 safetyhook)
+
 
 set_target_properties(chabar PROPERTIES
     OUTPUT_NAME "chabar"
