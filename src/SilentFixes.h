@@ -5,7 +5,7 @@
 namespace silentfixes {
 
 void LoadConfig(const char* ini);                  // chabar.ini [silentfixes]
-void InstallEarly(void (*log)(const char* line));  // before the streaming lists are built (run with EarlyPatches)
-void Install(void (*log)(const char* line));       // the rest, from the init thread once the game is up
+void InstallEarly(void (*log)(const char* line));  // all fixes; run right after EarlyPatches, before the game has started
+void Install(void (*log)(const char* line));       // no-op, kept for the API
 
 }

@@ -665,7 +665,7 @@ DWORD WINAPI InitThread(LPVOID) {
     if (g_mod.codsmp || g_mod.watchdog || g_mod.chatlogs || g_mod.addonfix) g_monThread = CreateThread(nullptr, 0, MonitorThread, nullptr, 0, nullptr);
 
     if (g_mod.early) earlypatches::Run(&LogLine);
-    if (g_mod.silentfixes) silentfixes::InstallEarly(&LogLine);   // SilentPatch streaming-list size, before the lists are built
+    if (g_mod.silentfixes) silentfixes::InstallEarly(&LogLine);   // all SilentPatch fixes: they must run before the game starts (splashes, video mode, streaming)
 
     HMODULE samp = nullptr;
     while (InterlockedCompareExchange(&g_running, 1, 1)) {
@@ -734,7 +734,6 @@ DWORD WINAPI InitThread(LPVOID) {
     if (g_mod.clientfixes) clientfixes::Install(base, &LogLine);
     // Ported from SOLS.asi (raw GTA SA 1.0 US addresses, each signature-checked inside Install()).
     if (g_mod.stockguards) stockguards::Install(&LogLine);
-    if (g_mod.silentfixes) silentfixes::Install(&LogLine);       // SilentPatch byte fixes, each signature-checked
 
     reloadring::SetTest(g_testDraw);
     crosshair::SetTest(g_testDraw);

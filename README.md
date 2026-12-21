@@ -179,6 +179,8 @@ LodScaleAddr=      ; hex address of the float LOD scale
 
 ## SilentFixes (added)
 
+All SilentFixes patches run early (right after EarlyPatches, before the game starts), not from the late stage that waits for samp.dll and the D3D device. `SkipSplash`, `DesktopRefreshRate` and `CdStreamFix` are off by default / need that. `SkipSplash=0` and `DesktopRefreshRate=0` and `DirectionalFromSun=0` are OFF by default: set them to 1 in `[silentfixes]` to use them.
+
 ```ini
 [modules]
 SilentFixes=1

@@ -146,7 +146,7 @@ void* __cdecl SetCbHeli(void* atomic, void* data) {
 bool ImmIs(uintptr_t at, uint32_t want) { uint32_t v = 0; return SafeRead(reinterpret_cast<const void*>(at), v) && v == want; }
 bool PushImm(uintptr_t at, uint32_t& out) { uint8_t op = 0; return SafeRead(reinterpret_cast<const void*>(at), op) && op == 0x68 && SafeRead(reinterpret_cast<const void*>(at + 1), out); }
 bool WriteU32(uintptr_t at, uint32_t v) { uint8_t b[4]; std::memcpy(b, &v, 4); return gamesites::WriteCode(at, b, 4); }
-uint32_t U32(const void* p) { return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p)); }
+template <class T> uint32_t U32(T p) { return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p)); }
 
 void RotorAlpha(gamesites::LogFn log) {
     // immediate-pointer sites: `mov [esp+x], 0x732B30` (C7 44 24 xx imm32); call sites: call 0x7491C0
@@ -352,19 +352,21 @@ void LoadConfig(const char* ini) {
     g_cfg.dirFromSun  = GetPrivateProfileIntA("silentfixes", "DirectionalFromSun", 0, ini) != 0;
 }
 
+// Everything here is a plain game-code patch that does not need samp.dll or the D3D device, and some of it only works
+// before the game has started (splashes, video mode, stream lists, CdStream sync objects). So it all runs from the
+// init thread right after EarlyPatches, not from the late stage that waits for samp.dll and the device.
 void InstallEarly(void (*log)(const char* line)) {
     if (g_cfg.streamLists) StreamLists(log);
     if (g_cfg.cdStream) CdStreamFix(log);   // must run before the game creates its streams
-}
-
-void Install(void (*log)(const char* line)) {
-    if (g_cfg.rhinoLights) RhinoLights(log);
     if (g_cfg.skipSplash) SkipSplash(log);
     if (g_cfg.desktopHz) DesktopHz(log);
+    if (g_cfg.rhinoLights) RhinoLights(log);
     if (g_cfg.rotorAlpha) RotorAlpha(log);
     if (g_cfg.skinPipeline) SkinPipeline(log);
     if (g_cfg.shadowAlpha) ShadowAlpha(log);
     if (g_cfg.dirFromSun) DirectionalFromSun(log);
 }
+
+void Install(void (*)(const char*)) {}   // kept for the API; nothing needs the late stage
 
 }  // namespace silentfixes
