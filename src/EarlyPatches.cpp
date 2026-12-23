@@ -510,7 +510,7 @@ void UnprotectGameCode() {
 void Run(void (*log)(const char* line)) {
     g_sink = log;
     GrowColPlaneCache();
-    GrowColTriangles();
+    // GrowColTriangles();  // OFF: conflicts with ModernCore MathSse2, which writes hit triangles to the stock list 0x9666E0 (ped falls through ground)
     GrowMapPools();
     GrowRwObjectList();
     FixVideoModeChoice();
