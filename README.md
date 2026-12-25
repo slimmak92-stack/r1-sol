@@ -201,6 +201,6 @@ Vehicle dirt fix of SilentPatch was already in `Dirt` (`RemapFix=1`). Not ported
 ## TagOnPlayer (added, from dmitriyewich/tagOnPlayer)
 
 Own nametag and bars, own chat bubble, bubble stack, command bubbles, RC and line-of-sight checks.
-Settings are in `tagOnPlayer.ini` next to `chabar.asi` (made on first run). Every key is explained in `src/tag/README.md`.
+Settings are in `chabar.ini`, section `[TagOnPlayer]` (added on first run). Every key is explained in `TAGONPLAYER.md`.
 For bubble stack set `StackChatBubbles=1`. For command bubbles fill `[OverlayCommands]`.
 Turn all of it off with `[modules] TagOnPlayer=0` in `chabar.ini`. Remove `tagOnPlayer.asi` if you have it.
