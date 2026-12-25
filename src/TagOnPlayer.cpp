@@ -835,6 +835,12 @@ bool InstallHooks() {
     bubbleConfig.ownChatBubbleColor = g_state.ownChatBubbleColor;
     bubbleConfig.buildLocalContext = &BuildLocalChatBubbleContext;
     bubbleConfig.stackChatBubbles = g_state.stackChatBubbles;
+    {
+        char text[32]{};
+        GetPrivateProfileStringA("TagOnPlayer", "BubbleOffsetZ", "-0.045", text, sizeof(text), g_tagOnPlayerIniPath);
+        const float value = static_cast<float>(std::atof(text));
+        bubbleConfig.ownBubbleOffsetZ = std::isfinite(value) && value > -0.3f && value < 0.3f ? value : -0.045f;
+    }
     bubbleConfig.stackMax = g_state.stackedChatBubbleMax;
     bubbleConfig.stackMarginPx = g_state.stackedChatBubbleMarginPx;
     chat_bubble::Configure(bubbleConfig);
@@ -1087,6 +1093,7 @@ bool WriteDefaultTagOnPlayerIniIfAbsent(const char* iniPath) {
         "Command=/tagon\r\n"
         "EnabledByDefault=1\r\n"
         "TagOffsetZ=-0.17\r\n"
+        "BubbleOffsetZ=-0.045\r\n"
         "DrawHealthBar=1\r\n"
         "DrawArmorBar=1\r\n"
         "MirrorOwnChatBubble=1\r\n"

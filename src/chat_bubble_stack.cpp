@@ -283,7 +283,8 @@ unsigned int BuildCombined(
 // делает сам SA:MP, поэтому внутренних наложений нет в принципе. Весь блок поднимаем
 // так, чтобы новейший (нижние строки) оказался на штатной высоте бабла; калибровка
 // kWorldLineStep влияет только на положение блока, не на интервалы внутри.
-void DrawStacked(void* chatBubble) {
+// skipId: player left out. onlyId: if >= 0, stack only that player.
+void DrawStacked(void* chatBubble, int skipId, int onlyId) {
     BubbleSlot* const slots = reinterpret_cast<BubbleSlot*>(chatBubble);
     const DWORD now = GetTickCount();
 
@@ -293,6 +294,9 @@ void DrawStacked(void* chatBubble) {
     std::size_t stackedCount = 0;
     if (heightGlobal != nullptr) {
         for (unsigned int id = 0; id < kMaxPlayerSlots; ++id) {
+            if (static_cast<int>(id) == skipId || (onlyId >= 0 && static_cast<int>(id) != onlyId)) {
+                continue;
+            }
             const auto& queue = g_stackedBubbles[id];
             if (CanStack(queue, now)) {
                 stacked[stackedCount++] = id;
@@ -371,16 +375,56 @@ void __fastcall ChatBubbleAddDetour(
     }
 }
 
+void DrawPass(void* chatBubble, int skipId, int onlyId) {
+    if (g_runtime.stackChatBubbles) {
+        DrawStacked(chatBubble, skipId, onlyId);
+    } else {
+        g_originalChatBubbleDraw(chatBubble);
+    }
+}
+
+// Draws everyone else first, then your own bubble alone at its own height.
+void DrawWithOwnOffset(void* chatBubble) {
+    float* const height = HeightGlobalPtr();
+    chat_bubble::LocalPlayerContext local{};
+    if (height == nullptr || g_runtime.ownBubbleOffsetZ == 0.0f || g_runtime.buildLocalContext == nullptr
+        || !g_runtime.buildLocalContext(local) || local.id >= kMaxPlayerSlots) {
+        DrawPass(chatBubble, -1, -1);
+        return;
+    }
+
+    BubbleSlot* const slots = reinterpret_cast<BubbleSlot*>(chatBubble);
+    static std::array<decltype(BubbleSlot::m_bExists), kMaxPlayerSlots> exists;
+    for (unsigned int id = 0; id < kMaxPlayerSlots; ++id) {
+        exists[id] = slots[id].m_bExists;
+    }
+    const int own = static_cast<int>(local.id);
+
+    slots[own].m_bExists = FALSE;
+    DrawPass(chatBubble, own, -1);
+
+    for (unsigned int id = 0; id < kMaxPlayerSlots; ++id) {
+        slots[id].m_bExists = FALSE;
+    }
+    slots[own].m_bExists = exists[own];
+    const float original = *height;
+    *height = original + g_runtime.ownBubbleOffsetZ;
+    DrawPass(chatBubble, -1, own);
+    *height = original;
+
+    for (unsigned int id = 0; id < kMaxPlayerSlots; ++id) {
+        slots[id].m_bExists = exists[id];
+    }
+}
+
 void __fastcall ChatBubbleDrawDetour(void* thisPtr, void* /*edx*/) {
     if (g_originalChatBubbleDraw == nullptr) {
         return;
     }
     if (!chat_bubble::HooksOperational()) {
         g_originalChatBubbleDraw(thisPtr);
-    } else if (g_runtime.stackChatBubbles) {
-        DrawStacked(thisPtr);
     } else {
-        g_originalChatBubbleDraw(thisPtr);
+        DrawWithOwnOffset(thisPtr);
     }
 }
 
@@ -393,7 +437,7 @@ void SyncStackRuntime(const RuntimeConfig& config) {
 }
 
 bool InstallStackHooks() {
-    if (!g_runtime.stackChatBubbles || g_runtime.version == nullptr || g_runtime.sampBase == 0) {
+    if ((!g_runtime.stackChatBubbles && g_runtime.ownBubbleOffsetZ == 0.0f) || g_runtime.version == nullptr || g_runtime.sampBase == 0) {
         return true;
     }
     if (g_runtime.version->chatBubbleAddOffset == 0

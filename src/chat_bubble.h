@@ -46,6 +46,7 @@ struct RuntimeConfig {
     D3DCOLOR ownChatBubbleColor = 0xFFFFFFFFu;
     BuildLocalContextFn buildLocalContext = nullptr;
     bool stackChatBubbles = false;
+    float ownBubbleOffsetZ = 0.0f;  // height change for your own bubble only
     int stackMax = kDefaultStackMax;
     int stackMarginPx = kDefaultStackMarginPx;
 };
