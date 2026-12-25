@@ -197,3 +197,10 @@ ShadowAlpha=1          ; static/stored shadows without alpha test
 DirectionalFromSun=0   ; directional light from the sun vector
 ```
 Vehicle dirt fix of SilentPatch was already in `Dirt` (`RemapFix=1`). Not ported: moon phases (needs PNG/RenderWare image calls), weapon rendering, detached car component colours, scaling fixes.
+
+## TagOnPlayer (added, from dmitriyewich/tagOnPlayer)
+
+Own nametag and bars, own chat bubble, bubble stack, command bubbles, RC and line-of-sight checks.
+Settings are in `tagOnPlayer.ini` next to `chabar.asi` (made on first run). Every key is explained in `src/tag/README.md`.
+For bubble stack set `StackChatBubbles=1`. For command bubbles fill `[OverlayCommands]`.
+Turn all of it off with `[modules] TagOnPlayer=0` in `chabar.ini`. Remove `tagOnPlayer.asi` if you have it.

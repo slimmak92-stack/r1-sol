@@ -38,6 +38,7 @@
 #include "LowGfx.h"
 #include "Recoil.h"
 #include "SilentFixes.h"
+#include "TagOnPlayer.h"
 #include "IniParse.h"
 #include "spike_abi.h"
 
@@ -722,6 +723,12 @@ DWORD WINAPI InitThread(LPVOID) {
     g_hooked = true;
     Log("chabar: hook OK at samp.dll+0x%X", off);
 
+    {   // own tag, chat bubbles, command bubbles ([modules] TagOnPlayer)
+        char p[MAX_PATH]; GetModuleFileNameA(g_self, p, MAX_PATH);
+        if (char* dot = strrchr(p, '.')) strcpy_s(dot, p + MAX_PATH - dot, ".ini");
+        if (GetPrivateProfileIntA("modules", "TagOnPlayer", 1, p)) tagonplayer::Start(g_self);
+    }
+
     // samp.dll is certainly unpacked here; Labels checks its own signature and logs if it does not match.
     if (g_mod.labels) labels::Install(base, &LogLine, &MarkTyping);
     // RemoveBuilding list: offsets are samp 0.3.DL R1 only; Install() also checks the code bytes and the image size.
@@ -772,7 +779,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID) {
         if (g_mod.chatlogs && InterlockedCompareExchange(&g_chatBusy, 1, 0) == 0) { chatlogs::Flush(); InterlockedExchange(&g_chatBusy, 0); }
         labels::Uninstall();
         screenfx::Release();
-        if (g_mhInit) { MH_DisableHook(MH_ALL_HOOKS); MH_Uninitialize(); g_mhInit = false; g_hooked = false; }
+        if (g_mhInit) { tagonplayer::Shutdown(); MH_DisableHook(MH_ALL_HOOKS); MH_Uninitialize(); g_mhInit = false; g_hooked = false; }
         if (g_initThread) { CloseHandle(g_initThread); g_initThread = nullptr; }
         if (g_monThread) { CloseHandle(g_monThread); g_monThread = nullptr; }
     }

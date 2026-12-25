@@ -64,7 +64,22 @@ target_include_directories(chabar PRIVATE
 )
 target_compile_definitions(chabar PRIVATE _CRT_SECURE_NO_WARNINGS)
 
-target_link_libraries(chabar PRIVATE d3d9 safetyhook)
+target_link_libraries(chabar PRIVATE d3d9 safetyhook gdi32)
+
+# tagOnPlayer keeps its own settings: C++17, UTF-8 sources
+add_library(tagonplayer OBJECT
+    src/tag/TagOnPlayer.cpp
+    src/tag/chat_bubble.cpp
+    src/tag/chat_bubble_stack.cpp
+    src/tag/render_loop_hook.cpp
+)
+set_target_properties(tagonplayer PROPERTIES CXX_STANDARD 17)
+target_include_directories(tagonplayer PRIVATE "${minhook_SOURCE_DIR}/include")
+target_compile_definitions(tagonplayer PRIVATE _CRT_SECURE_NO_WARNINGS)
+if(MSVC)
+    target_compile_options(tagonplayer PRIVATE /utf-8 /O2 /GL)
+endif()
+target_sources(chabar PRIVATE $<TARGET_OBJECTS:tagonplayer>)
 
 
 set_target_properties(chabar PROPERTIES
